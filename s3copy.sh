@@ -4,7 +4,8 @@
 if [ -f /etc/redhat-release ]; grep -q -i "release 7" /etc/redhat-release
 then
   printf "RHEL 7 Setup\n"
-  sudo yum localinstall s3cmd-2.0.2-1.el7.noarch.rpm --nogpgcheck -y
+  #sudo yum localinstall s3cmd-2.0.2-1.el7.noarch.rpm --nogpgcheck -y
+  pip3 install dependencies/*
 fi
 
 #CONFIGURE
