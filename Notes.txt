@@ -1,0 +1,6 @@
+chmod +x warp_0.5.5_Linux_x86_64.rpm
+
+TEST_BUCKET="warptestbucket"
+s3cmd mb $TEST_BUCKET
+
+warp mixed --host s3.amazonaws.com --access-key=$ACCESS_KEY --secret-key=$SECRET_KEY --autoterm --bucket=$TEST_BUCKET
