@@ -37,3 +37,5 @@ warp mixed --host $HOST --access-key=$ACCESS_KEY --secret-key=$SECRET_KEY --buck
 cat $RESULTS | python3 -c 'import csv, json, sys; print(json.dumps([dict(r) for r in csv.DictReader(sys.stdin)]))' > $RESULTS.json 2>&1
 
 aws s3 --endpoint-url=https://"$HOST" rb --force s3://"$BUCKET"
+
+exit 0
