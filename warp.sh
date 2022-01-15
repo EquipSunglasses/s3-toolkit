@@ -4,6 +4,8 @@ ACCESS_KEY='#'
 SECRET_KEY='#'
 BUCKET='warptestbucket'
 HOST='s3.amazonaws.com'
+RUN_TIME=$(date +"%Y-%m-%d-%H-%M")
+RESULTS="$RUN_TIME".txt
 
 if [ -f /etc/redhat-release ]; grep -q -i "release 7" /etc/redhat-release > /dev/null 2>&1
     then
@@ -30,7 +32,8 @@ else
   aws s3 --endpoint-url=https://"$HOST" mb s3://"$BUCKET"
 fi
 
-#warp mixed --host $HOST --access-key=$ACCESS_KEY --secret-key=$SECRET_KEY --bucket=$BUCKET
-echo "warp warp warp"
+warp mixed --host $HOST --access-key=$ACCESS_KEY --secret-key=$SECRET_KEY --bucket=$BUCKET > $RESULTS 2>&1
+
+cat $RESULTS | python3 -c 'import csv, json, sys; print(json.dumps([dict(r) for r in csv.DictReader(sys.stdin)]))' > $RESULTS.json 2>&1
 
 aws s3 --endpoint-url=https://"$HOST" rb --force s3://"$BUCKET"
