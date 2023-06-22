@@ -1,0 +1,18 @@
+#!/bin/bash
+
+source_bucket="source-bucket-name"
+destination_bucket="destination-bucket-name"
+
+# List all objects in the source bucket
+objects=$(aws s3api list-objects --bucket "$source_bucket" --query 'Contents[].Key' --output text)
+
+# Iterate through each object and copy it to the destination bucket
+for object in $objects; do
+  # Retrieve metadata retention information
+  metadata=$(aws s3api head-object --bucket "$source_bucket" --key "$object" --query 'Metadata' --output json)
+
+  # Copy the object to the destination bucket while preserving metadata retention information
+  aws s3api copy-object --bucket "$destination_bucket" --copy-source "$source_bucket/$object" --key "$object" --metadata "$metadata"
+done
+
+echo "All objects copied to the destination bucket."

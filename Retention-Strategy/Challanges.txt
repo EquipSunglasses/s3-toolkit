@@ -1,0 +1,39 @@
+Enterprise Retention Migration: Simple Storage Service Metadata Challenges
+
+Migrating from one S3 backed object storage platform to another has several inherent difficulties to work through. After a deep-dive into the problem, testing with trial and error became necessary as there is very little information around this issue as it is very uncommon.
+
+Key takeaways
+
+Objects under retention cannot be copied natively with that retention metadata unless it’s the same object storage system.
+	You cannot send objects from one object storage environment to another directly, as each request is either a call or a put, and cannot be done simultaneously by design.
+Metadata is stripped when objects leave the object storage platform. Very little data regarding the objects themselves are retained (just the headers). No retention information natively comes out.
+	You can store such information in an array, database, file, etc. But it is not a trivial exercise to do so. A full development effort would need to take place to accomplish this.
+	This does not remove the chain-of-custody risk, but it does enable a precise attachment of retention time to each object
+
+The simple solution to this is to not entrench ourselves with the details of each object, but rather focusing on chain of custody and validation that each object was moved successfully and is immediately under retention on the target side before any action is taken with the source object.
+	This does open a door for storing objects longer than they need to be retained which is a risk.
+
+It’s important to know that compliance and legal considerations do not go away regardless of which route we go
+	We should not store data any longer than we have to
+	We should not under-retain any objects under any circumstance, this is the lesser of the two problems, but not by much
+
+Object-lock / IBM COS Retention
+	Depending on how we proceed, the method for locking objects on the target side will change. This is a development consideration.
+Performance considerations will be important, because staging objects with extracting metadata takes a staggering amount of calls, and even just s3 -> stage ->s3 is still not a quick process.
+	S5cmd - Fastest tool currently for writes
+
+Even if we go with a migration product/vendor, all of these issues will still exist, but we do get some distributed liability and insurances
+	Datadobi
+	Other products/consulting
+
+Justin’s homebrew tools
+	Migration with custody logging
+	Read all objects metadata & log them
+		List and log all objects
+	Copy all objects to staging zone
+	Change credentials and upload all objects to target environment
+	List and log all objects
+		Compare to original list to determine success
+	Retain metadata logging for validation
+	Metadata extraction via aws cli
+	Same as above, but using aws cli instead of s5cmd

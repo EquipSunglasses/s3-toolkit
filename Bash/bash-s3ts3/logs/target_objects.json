@@ -1,0 +1,26 @@
+{
+    "Contents": [
+        {
+            "Key": "config.json",
+            "LastModified": "2023-05-26T22:29:32+00:00",
+            "ETag": "\"a2b42724c1b4e75c672934e0587d0ec9\"",
+            "Size": 378,
+            "StorageClass": "STANDARD",
+            "Owner": {
+                "DisplayName": "justinjrestivo",
+                "ID": "0fe9e89e778002b82d2045c47c699cf7d5e9871cad10bf033228ce2b10d4ff35"
+            }
+        },
+        {
+            "Key": "v2v.sh",
+            "LastModified": "2023-05-26T22:29:32+00:00",
+            "ETag": "\"77f5beb3258b933c4e1dbe16446b90ac\"",
+            "Size": 7445,
+            "StorageClass": "STANDARD",
+            "Owner": {
+                "DisplayName": "justinjrestivo",
+                "ID": "0fe9e89e778002b82d2045c47c699cf7d5e9871cad10bf033228ce2b10d4ff35"
+            }
+        }
+    ]
+}

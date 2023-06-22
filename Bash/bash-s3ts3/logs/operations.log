@@ -1,0 +1,28 @@
+[2023-05-26T17:29:17-0500] [INFO] Beginning migration
+[2023-05-26T17:29:17-0500] [INFO] Setting up environment
+[2023-05-26T17:29:17-0500] [WARNING] CA certificate not found. AWS_CA_BUNDLE is not set.
+[2023-05-26T17:29:17-0500] [INFO] Setting source credentials
+[2023-05-26T17:29:20-0500] [INFO] Fetching source object metadata from bucket: justin-retention-transfer-1
+[2023-05-26T17:29:21-0500] [INFO] Source object metadata saved to: ./logs/source_objects.json
+[2023-05-26T17:29:21-0500] [INFO] Clearing S3 credentials
+[2023-05-26T17:29:21-0500] [INFO] Setting source credentials
+[2023-05-26T17:29:24-0500] [INFO] Fetching objects from source bucket: justin-retention-transfer-1
+[2023-05-26T17:29:24-0500] [INFO] Downloading objects from source bucket: justin-retention-transfer-1
+[2023-05-26T17:29:25-0500] [INFO] Objects downloaded successfully to: ./source_objects/
+[2023-05-26T17:29:25-0500] [INFO] Object count: 2
+[2023-05-26T17:29:25-0500] [INFO] File download completed. Speed: 5.64 bytes/sec
+[2023-05-26T17:29:25-0500] [INFO] Clearing S3 credentials
+[2023-05-26T17:29:25-0500] [INFO] Setting target credentials
+[2023-05-26T17:29:28-0500] [INFO] Fetching objects from ./source_objects/ bucket: justin-retention-transfer-2
+[2023-05-26T17:29:28-0500] [INFO] Uploading objects from ./source_objects/ bucket: justin-retention-transfer-2
+[2023-05-26T17:29:28-0500] [INFO] Objects uploaded successfully to: justin-retention-transfer-2
+[2023-05-26T17:29:28-0500] [INFO] Object count: 2
+[2023-05-26T17:29:28-0500] [INFO] File Upload completed. Speed: 7.48 bytes/sec
+[2023-05-26T17:29:28-0500] [INFO] Clearing S3 credentials
+[2023-05-26T17:29:28-0500] [INFO] Setting target credentials
+[2023-05-26T17:29:31-0500] [INFO] Fetching target object metadata from bucket: justin-retention-transfer-2
+[2023-05-26T17:29:32-0500] [INFO] Target object metadata saved to: ./logs/target_objects.json
+[2023-05-26T17:29:32-0500] [INFO] Clearing S3 credentials
+[2023-05-26T17:29:32-0500] [INFO] Source objects count: 2
+[2023-05-26T17:29:32-0500] [INFO] Target objects count: 2
+[2023-05-26T17:29:32-0500] [INFO] Migration completed successfully

@@ -1,0 +1,8 @@
+s5cmd sync s3://justin-retention-transfer-1/* ./
+aws s3api head-object --bucket "justin-retention-transfer-1" --key "Wallpaper1605.jpg"
+s5cmd rm s3://justin-retention-transfer-1/Wallpaper1605.jpg
+s5cmd sync ./Wallpaper1605.jpg s3://justin-retention-transfer-1/ 
+aws s3api head-object --bucket "justin-retention-transfer-1" --key "Wallpaper1605.jpg"
+
+cp/sync
+loses the metadata

@@ -1,0 +1,13 @@
+{"key": "Wallpaper1604.jpg"}
+{
+    "AcceptRanges": "bytes",
+    "LastModified": "2023-05-25T20:13:13+00:00",
+    "ContentLength": 235453,
+    "ETag": "\"4c225c903364def5698084a155b75949\"",
+    "ContentType": "image/jpeg",
+    "ServerSideEncryption": "AES256",
+    "Metadata": {
+        "sha256": "68e9028045a1ae02f5bd0e1171d125b298d97cdf1a5fcbab274f3a48ee2c35c6",
+        "s3b-last-modified": "20200114T074034Z"
+    }
+}

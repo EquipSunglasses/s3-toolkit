@@ -1,0 +1,13 @@
+Operation: DELETE, 11%, Concurrency: 20, Ran 31s.
+ * Throughput: 0.64 obj/s
+
+Operation: GET, 28%, Concurrency: 20, Ran 30s.
+ * Throughput: 17.71 MiB/s, 1.77 obj/s
+
+Operation: PUT, 17%, Concurrency: 18, Ran 25s.
+ * Throughput: 11.63 MiB/s, 1.16 obj/s
+
+Operation: STAT, 29%, Concurrency: 20, Ran 31s.
+ * Throughput: 1.27 obj/s
+
+Cluster Total: 24.70 MiB/s, 4.34 obj/s over 32s.
