@@ -1,0 +1,22 @@
+{
+  "CA_BUNDLE": "/etc/pki/tls/certs/ca-bundle.crt",
+  "SOURCE_ACCESS_KEY": "",
+  "SOURCE_SECRET_KEY": "",
+  "SOURCE_REGION": "us-east-1",
+  "SOURCE_ENDPOINT": "https://s3.amazonaws.com",
+  "SOURCE_BUCKET": "justin-retention-transfer-1",
+  "TARGET_ACCESS_KEY": "",
+  "TARGET_SECRET_KEY": "",
+  "TARGET_REGION": "us-east-1",
+  "TARGET_ENDPOINT": "https://s3.amazonaws.com",
+  "TARGET_BUCKET": "justin-retention-transfer-2",
+  "SOURCE_OBJECT_LOG": "./logs/source_objects.json",
+  "TARGET_OBJECT_LOG": "./logs/target_objects.json",
+  "SOURCE_OBJECT_LIST": "./logs/source_keylist.txt",
+  "TARGET_OBJECT_LIST": "./logs/target_keylist.txt",
+  "OBJECTS": "./objects/",
+  "OPERATIONS_LOG": "./logs/operations.log",
+  "DIFF_LOG": "./logs/diff.log",
+  "SPEED_LOG": "./logs/speed.log",
+  "DRY_RUN": false
+}
