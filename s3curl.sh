@@ -32,11 +32,11 @@ export_aws_credentials() {
             if [[ "$current_profile" == "$profile" ]]; then
                 # Read next line for aws_access_key_id
                 IFS= read -r line
-                access_key_id=$(echo "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
+                access_key_id="${line#aws_access_key_id = }"
 
                 # Read another line for aws_secret_access_key
                 IFS= read -r line
-                secret_access_key=$(echo "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
+                secret_access_key="${line#aws_secret_access_key = }"
 
                 # Export the credentials as environment variables
                 export AWS_PROFILE="$profile"
