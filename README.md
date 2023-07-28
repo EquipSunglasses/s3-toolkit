@@ -74,5 +74,6 @@ done < "$objectList"
 ## TO-DO
 ```
 Response Code consolidation
+if we can't read the .aws/credentials or is mangled, offer a reset / clear the file, re build
 --put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
 ```

@@ -8,6 +8,23 @@ VERSION="1.2"
 
 function user_config() {
     local file_path="$HOME/.aws/credentials"
+
+    # Define error handler
+    function reset_credentials() {
+        echo "An error occurred while reading the credentials file."
+		echo "Would you like to reset the file? (y/n): "
+        read -r reset_choice
+        if [[ $reset_choice =~ ^[Yy]$ ]]; then
+            > "$file_path"
+            echo "The credentials file has been reset."
+        else
+            echo "The file was not reset."
+			exit 1
+        fi
+    }
+
+    # Set the error handler
+    trap reset_credentials ERR
   
     mkdir -p "$HOME/.aws/"
 
@@ -16,6 +33,7 @@ function user_config() {
 
     if [ -z "$profiles" ]; then
         echo "No profiles found."
+		reset_credentials
         echo "Enter a name for a new profile: "
         read -r profile
         {  
