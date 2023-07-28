@@ -3,17 +3,18 @@ A stand-alone way of accessing an S3 environment with only the use of curl.
 
 # Running Notes
 ```
-The only dependency is curl
-One API call per operation
-Be sure you have any enterprise certificates set up before starting
-export CURL_CA_BUNDLE=your-ca-certificates.crt
+This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
+It is designed to interface with the highest level API calls for list/head/upload/download/delete.
+Each function in this application is a single API call.
 ```
 
 # Configuration
 ```
+Be sure you have any enterprise certificates set up before starting
+export CURL_CA_BUNDLE=your-ca-certificates.crt
+
 Credentials are read in from ~/.aws/credentails and will use the profile specified. If you do not have one, you need to make one.
 Here is an example:
-
 [TARGET]
 aws_access_key_id = 193821893912830912309
 aws_secret_access_key = 19382189391283091230919382189
