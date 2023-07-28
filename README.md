@@ -67,7 +67,7 @@ while IFS= read -r line; do
     --bucket="$yourBucket" \
     --object="$i") 2>&1
     
-    echo "Object: $1" | tee -a headObject.log
+    echo "Object: $line" | tee -a headObject.log
     echo "$command" | tee -a headObject.log
     echo ""
 
