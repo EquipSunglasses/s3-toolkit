@@ -30,6 +30,8 @@ Upload object:    ./s3curl.sh --upload --file=music.zip --bucket=mybucket --obje
 Download object:  ./s3curl.sh --download --bucket=mybucket --object=music.zip --file=music.zip
 Delete object:    ./s3curl.sh --delete --bucket=mybucket --object=music.zip
 Disable SSL       ./s3curl.sh --ssl=false --head --bucket=mybucket
+
+You can also manually specify the --id= & --endpoint=
 ```
 
 ## Standalone Logged Operation
@@ -74,6 +76,5 @@ done < "$objectList"
 ## TO-DO
 ```
 Response Code consolidation
-if we can't read the .aws/credentials or is mangled, offer a reset / clear the file, re build
 --put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
 ```
