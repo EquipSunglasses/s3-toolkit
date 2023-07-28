@@ -9,29 +9,27 @@ Each function in this application is a single API call.
 
 ## Configuration
 ```
-Be sure you have any enterprise certificates set up before starting
+Add any customization to profiles and endpoints in s3curl: user_config
+sudo mv s3curl /bin/s3curl
+export PATH=$PATH:~/bin
+
+s3curl can now be called from anywhere.
+
+Be sure you have any enterprise certificates set up before starting.
 export CURL_CA_BUNDLE=your-ca-certificates.crt
 
-Credentials are read in from ~/.aws/credentails and will use the profile specified. If you do not have one, you need to make one.
-Here is an example:
-[prod]
-aws_access_key_id = 193821893912830912309
-aws_secret_access_key = 19382189391283091230919382189
-[default]
-aws_access_key_id = 57382345435645912309
-aws_secret_access_key = 56382189391456878930919382176
+Set up credentials with s3curl --configure
 ```
 
 ## Examples
 ```
-List bucket:      ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --list --bucket=mybucket
-Head bucket:      ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --head --bucket=mybucket
-Head object:      ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --head --bucket=mybucket --object=music.zip
-Upload object:    ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --upload --file=music.zip --bucket=mybucket --object=music.zip
-Download object:  ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --download --bucket=mybucket --object=music.zip --file=music.zip
-Delete object:    ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --delete --bucket=mybucket --object=music.zip
-Display metadata: ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --head --bucket=mybucket --object=bg_75.gif
-Disable SSL       ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --ssl=false --head --bucket=mybucket
+List bucket:      ./s3curl.sh --list --bucket=mybucket
+Head bucket:      ./s3curl.sh --head --bucket=mybucket
+Head object:      ./s3curl.sh --head --bucket=mybucket --object=music.zip
+Upload object:    ./s3curl.sh --upload --file=music.zip --bucket=mybucket --object=music.zip
+Download object:  ./s3curl.sh --download --bucket=mybucket --object=music.zip --file=music.zip
+Delete object:    ./s3curl.sh --delete --bucket=mybucket --object=music.zip
+Disable SSL       ./s3curl.sh --ssl=false --head --bucket=mybucket
 ```
 
 ## Standalone Logged Operation
@@ -75,6 +73,6 @@ done < "$objectList"
 ```
 ## TO-DO
 ```
+Response Code consolidation
 --put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
-I would really like to consolidate the response codes, but each function has a level of neuance that would make this logically complex so it has been left alone for readability.
 ```
