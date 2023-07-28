@@ -775,9 +775,6 @@ parse_arguments() {
             --verbose)
                 verbose=true
                 shift ;;
-            --contenttype=*)
-                content_type="${1#*=}"
-                shift ;;
             --help)
                 _usage
                 exit 0 ;;
