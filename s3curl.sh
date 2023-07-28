@@ -1,14 +1,10 @@
 #!/bin/bash
 
-#
 # This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
-# It is designed to interface with the highest level API calls
-# It is not meant to operate like aws s3 commands, but rather like s3api commands
-# This means while automating, it is your responsibiliy for validation. e.g. Check for objects before deleting them
-# Each function in this application is a single API call
-#
+# It is designed to interface with the highest level API calls for list/head/upload/download/delete.
+# Each function in this application is a single API call.
 
-# endpoint can be changed to meet your needs
+# Endpoint can be changed to meet your needs
 config_setup() {
 
     if [ ! -f "$HOME/.aws/credentials" ]; then
@@ -211,6 +207,7 @@ function list_objects() {
         return
     fi
 }
+
 # Function to display metadata and headers for the specified bucket
 function head_bucket() {
     local bucket="$1"
@@ -259,6 +256,96 @@ function head_bucket() {
         elif [ "$status_code" -eq 204 ]; then
             echo "Response Code: $status_code"
             echo "No Content: $bucket has no content."
+        elif [ "$status_code" -eq 400 ]; then
+            echo "Response Code: $status_code"
+            echo "Bad Request: The server couldn't understand the request."
+        elif [ "$status_code" -eq 401 ]; then
+            echo "Response Code: $status_code"
+            echo "Unauthorized: Access credentials are missing or incorrect."
+            check_credentials
+        elif [ "$status_code" -eq 403 ]; then
+            echo "Response Code: $status_code"
+            echo "Forbidden: The credentials provided do not grant access to the resource."
+            check_credentials
+        elif [ "$status_code" -eq 404 ]; then
+            echo "Response Code: $status_code"
+            echo "Not Found: Bucket:${bucket} not found."
+        elif [ "$status_code" -eq 429 ]; then
+            echo "Response Code: $status_code"
+            echo "Too Many Requests: Please decrease the rate of your requests."
+        elif [ "$status_code" -eq 500 ]; then
+            echo "Response Code: $status_code"
+            echo "Internal Server Error: An unexpected server error occurred."
+        elif [ "$status_code" -eq 501 ]; then
+            echo "Response Code: $status_code"
+            echo "Not Implemented: The server does not support the functionality required to fulfill the request."
+        elif [ "$status_code" -eq 502 ]; then
+            echo "Response Code: $status_code"
+            echo "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
+        elif [ "$status_code" -eq 503 ]; then
+            echo "Response Code: $status_code"
+            echo "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
+        elif [ "$status_code" -eq 504 ]; then
+            echo "Response Code: $status_code"
+            echo "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
+        else
+            echo "Unknown error. Response Code: $status_code"
+        fi
+    elif [ -n "$1" ] && [ -n "$2" ]; then
+        return
+    fi
+}
+
+# Function to display metadata and headers for the specified bucket
+function content_type() {
+    local bucket="$1"
+    local content_type="$2"
+    local dateValue
+    dateValue=$(date -R)
+    local signature_string="GET\n\n\n${dateValue}\n/${bucket}/"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do GET operation on s3 and list objects
+    local response
+    response=$(curl -s "${curl_options[@]}" -o - -w "%{http_code}" -X PUT \
+    -T "${file_path}" \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Content-Type: ${content_type}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    https://"${bucket}"."${endpoint}"/"${file_name}")
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+    
+    # This has two inputs to check if we are heading a bucket or an object
+    if [ -n "$1" ] && [ -z "$2" ]; then
+        if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
+            if ! [ "$verbose" == "true" ]; then
+                echo "Response Code: $status_code"
+            elif [ "$verbose" == "true" ]; then
+                    # Print it all but ignore the HTTP Response Code that came with curl
+                    echo "${response:3}" | sed '$s/HTTP Response Code:.*//' | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
+            fi
+        elif [ "$status_code" -eq 204 ]; then
+            echo "Response Code: $status_code"
+            echo "No Content."
         elif [ "$status_code" -eq 400 ]; then
             echo "Response Code: $status_code"
             echo "Bad Request: The server couldn't understand the request."
@@ -778,6 +865,9 @@ parse_arguments() {
                 shift ;;
             --verbose)
                 verbose=true
+                shift ;;
+            --contenttype=*)
+                content_type="${1#*=}"
                 shift ;;
             --help)
                 _usage

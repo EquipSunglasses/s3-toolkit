@@ -74,5 +74,5 @@ done < "$objectList"
 ```
 # TO-DO
 ```
---put operations contentType acl calculateContentMd5 calculate-sha256 
+--put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly
 ```
