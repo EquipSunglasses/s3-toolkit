@@ -1,11 +1,13 @@
-# Running Notes
+# S3Curl
+
+## Running Notes
 ```
 This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
 It is designed to interface with the highest level API calls for list/head/upload/download/delete.
 Each function in this application is a single API call.
 ```
 
-# Configuration
+## Configuration
 ```
 Be sure you have any enterprise certificates set up before starting
 export CURL_CA_BUNDLE=your-ca-certificates.crt
@@ -20,7 +22,7 @@ aws_access_key_id = 57382345435645912309
 aws_secret_access_key = 56382189391456878930919382176
 ```
 
-# Examples
+## Examples
 ```
 List bucket:      ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --list --bucket=mybucket
 Head bucket:      ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --head --bucket=mybucket
@@ -32,7 +34,7 @@ Display metadata: ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --head --
 Disable SSL       ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --ssl=false --head --bucket=mybucket
 ```
 
-# Standalone Logged Operation
+## Standalone Logged Operation
 ```
 headObject=$(./s3curl.sh \
 --id=default \
@@ -42,7 +44,7 @@ headObject=$(./s3curl.sh \
 --object=music.zip) 2>&1 | tee headObject.log
 ```
 
-# Automate From List
+## Automate From List
 ```
 objects.txt Example
 
@@ -70,7 +72,7 @@ while IFS= read -r i; do
   echo "$headObject" >> headObject.log
 done < "$objectList"
 ```
-# TO-DO
+## TO-DO
 ```
 --put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
 I would really like to consolidate the response codes, but each function has a level of neuance that would make this logically complex so it has been left alone for readability.
