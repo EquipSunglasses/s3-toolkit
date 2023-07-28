@@ -36,12 +36,13 @@ Disable SSL       ./s3curl.sh --id=default --endpoint=s3.amazonaws.com --ssl=fal
 
 ## Standalone Logged Operation
 ```
-headObject=$(./s3curl.sh \
+command=$(./s3curl.sh \
 --id=default \
 --endpoint=s3.amazonaws.com \
 --head \
---bucket=mybucket \
---object=music.zip) 2>&1 | tee headObject.log
+--bucket=yourBucket \
+--object=objectOne.zip 2>&1 | tee -a headObject.log)
+
 ```
 
 ## Automate From List
@@ -56,20 +57,20 @@ Scripting Example
 
 #!/bin/bash
 objectList="./objects.txt"
-yourBucket="mybucket"
+yourBucket="yourBucket"
 
-# Create a loop to read each line (object) from objects.txt
-while IFS= read -r i; do
-  # Execute the command for each object and log both stdout and stderr to headObject.log
-  headObject=$(./s3curl.sh \
+while IFS= read -r line; do
+    command=$(./s3curl.sh \
     --id=default \
     --endpoint=s3.amazonaws.com \
     --head \
     --bucket="$yourBucket" \
-    --object="$i" 2>&1)
+    --object="$i") 2>&1
+    
+    echo "Object: $1" | tee -a headObject.log
+    echo "$command" | tee -a headObject.log
+    echo ""
 
-  echo "Object: $i" >> headObject.log
-  echo "$headObject" >> headObject.log
 done < "$objectList"
 ```
 ## TO-DO
