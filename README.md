@@ -20,16 +20,32 @@ export CURL_CA_BUNDLE=your-ca-certificates.crt
 
 Set up credentials with s3curl --configure
 ```
-
+## Usage
+```
+    s3curl --[command] --bucket=[s3_bucket]
+    --help       Display this help message and exit.
+    --version    Display the Version message and exit.
+	--configure  Run the credentials configuration.
+    --list       List the objects in the bucket.
+    --bucket     The S3 Bucket we are acting on.
+    --upload     Upload a file to the bucket with a specified object name.
+    --download   Download an object from the bucket.
+    --force      If the file is found locally, this is required to force download and overwrite the existing file.
+	--object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
+    --delete     Delete an object from the bucket, or a bucket.
+    --head       Display metadata and headers for the specified bucket or object.
+    --id         Profile from ~/.aws/credentials. If not set, default will be used.
+    --no-ssl     SSL is turned on by default but can be turned off with this argument.
+    --verbose    Enable enhanced output.
+```
 ## Examples
 ```
-List bucket:      ./s3curl.sh --list --bucket=mybucket
-Head bucket:      ./s3curl.sh --head --bucket=mybucket
-Head object:      ./s3curl.sh --head --bucket=mybucket --object=music.zip
-Upload object:    ./s3curl.sh --upload --file=music.zip --bucket=mybucket --object=music.zip
-Download object:  ./s3curl.sh --download --bucket=mybucket --object=music.zip --file=music.zip
-Delete object:    ./s3curl.sh --delete --bucket=mybucket --object=music.zip
-Disable SSL       ./s3curl.sh --ssl=false --head --bucket=mybucket
+    List bucket:      ./s3curl.sh --list --bucket=my_bucket
+    Head object:      ./s3curl.sh --head --bucket=my_bucket --object=myFile.zip
+    Upload object:    ./s3curl.sh --upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
+    Download object:  ./s3curl.sh --download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
+    Delete object:    ./s3curl.sh --delete --bucket=my_bucket --object=myFile.zip
 
 You can also manually specify the --id= & --endpoint=
 ```
