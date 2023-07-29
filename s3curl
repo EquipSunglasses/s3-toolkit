@@ -855,7 +855,7 @@ function delete_bucket() {
 parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --list|list)
+            --list|-list|list|--ls|-ls|ls)
                 list_flag=true
                 shift ;;
             --upload|-upload|upload)
@@ -867,37 +867,37 @@ parse_arguments() {
             --delete|-delete|delete)
                 delete_flag=true
                 shift ;;
-            --bucket=*|-bucket=*)
+            --bucket=*|-bucket=*|bucket=*)
                 bucket="${1#*=}"
                 shift ;;
-            --object|-object=*)
+            --object=*|-object=*|object=*)
                 object_name="${1#*=}"
                 shift ;;
-            --file|-file=*)
+            --file=*|-file=*|file=*)
                 file_to_upload="${1#*=}"
                 shift ;;
-            --force|-force)
+            --force|-force|force)
                 force_download=true
                 shift ;;
             --head|-head|head)
                 head_flag=true
                 shift ;;
-            --id=*|-id=*)
+            --id=*|-id=*|id=*)
                 profile="${1#*=}"
                 shift ;;
-            --endpoint=*|-endpoint=*)
+            --endpoint=*|-endpoint=*|endpoint=*)
                 endpoint="${1#*=}"
                 shift ;;
-            --no-ssl|-no-ssl)
+            --no-ssl|-no-ssl|no-ssl|--nossl|-nossl|nossl)
                 ssl=false
                 shift ;;
-            --verbose|-verbose)
+            --verbose|-verbose|verbose)
                 verbose=true
                 shift ;;
             --configure|-configure|configure|--config|-config|config)
                 configure_flag=true
                 shift ;;
-            --version|-version|version)
+            --version|-version|version|--v|-v|v)
                 version_flag=true
                 shift ;;
             --help|help|-help)
