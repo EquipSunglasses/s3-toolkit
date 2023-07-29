@@ -94,3 +94,9 @@ done < "$objectList"
 Response Code consolidation
 --put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
 ```
+```
+[rhel-7 s3curl]$ aws s3 ls
+2023-07-05 16:24:20 justin-retention-enabled-bucket-1
+2023-07-05 16:24:32 justin-retention-enabled-bucket-2
+2023-07-28 12:47:59 justin-retention-logging-bucket
+```

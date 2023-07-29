@@ -1,12 +1,133 @@
 #!/bin/bash
 
-VERSION="1.2"
-
 # This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
 # It is designed to interface with the highest level API calls for list/head/upload/download/delete.
 # Each function in this application is a single API call.
 
-function user_config() {
+# Endpoint can be changed to meet your needs
+user_config() {
+#    if [ ! -f "$HOME/.aws/credentials" ]; then
+#        echo "$HOME/.aws/credentials does not exist"
+#        exit 1
+#    fi
+    
+#    # If --id argument is not provided, use the default profile
+#    if [ -z "$profile" ]; then
+#        profile="default"
+#	else [ "profile"
+#    fi
+    
+    # If --endpoint argument is not provided, use this endpoint:
+    if [ -z "$endpoint" ]; then
+        endpoint="s3.amazonaws.com"
+    fi
+    
+    # Export ~/.aws/credentials based on the specified profile
+    #export_aws_credentials "--id=$profile"
+}
+
+# Function to display usage/help message
+function _usage() {
+
+cat << EOF
+
+S3Curl Version: $VERSION Summary:
+    Bash & Curl to interface with an S3 bucket.
+    Configure profiles and endpoints in the user_config section of $SCRIPTPATH
+
+Usage:
+    ${0##*/} --[command] --bucket=[s3_bucket]
+    --help       Display this help message and exit.
+    --version    Display the Version message and exit.
+	--configure  Run the credentials configuration.
+    --list       List the objects in the bucket.
+    --bucket     The S3 Bucket we are acting on.
+    --upload     Upload a file to the bucket with a specified object name.
+    --download   Download an object from the bucket.
+    --force      If the file is found locally, this is required to force download and overwrite the existing file.
+	--object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
+    --delete     Delete an object from the bucket, or a bucket.
+    --head       Display metadata and headers for the specified bucket or object.
+    --id         Profile from ~/.aws/credentials. If not set, default will be used.
+    --no-ssl     SSL is turned on by default but can be turned off with this argument.
+    --verbose    Enable enhanced output.
+
+Examples:
+    List bucket:      ./s3curl.sh --list --bucket=my_bucket
+    Head object:      ./s3curl.sh --head --bucket=my_bucket --object=myFile.zip
+    Upload object:    ./s3curl.sh --upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
+    Download object:  ./s3curl.sh --download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
+    Delete object:    ./s3curl.sh --delete --bucket=my_bucket --object=myFile.zip
+EOF
+}
+
+
+function check_setup() {
+  local credentials_directory="$HOME/.aws/"
+  local file_path="$HOME/.aws/credentials"
+
+  if [ ! -d "$credentials_directory" ]; then
+    echo "Configuration directory not found."
+    echo "run ${0##*/} --configure"
+  elif [ ! -f "$file_path" ]; then
+    echo "Configuration file not found."
+    echo "run ${0##*/} --configure"
+  else
+    return
+  fi
+}
+
+# Use ~/.aws/credentials to find the profile to use as the --id
+credentials_setup() {
+    local profile="default"
+    local endpoint
+
+    # Iterate over command line arguments
+    for arg in "$@"; do
+        case "$arg" in
+            --id=*)
+                # Extract the value of --id
+                profile="${arg#--id=}"
+                ;;
+            --endpoint=*)
+                # Extract the value of --endpoint
+                endpoint="${arg#--endpoint=}"
+                ;;
+        esac
+    done
+
+    local filepath="$HOME/.aws/credentials" # Default aws cli credentials file location
+
+    while IFS= read -r line
+    do
+        if [[ $line == \[*\] ]]; then
+            # Extract profile name, remove brackets
+            current_profile="${line//[[:space:]]/}"
+            current_profile="${current_profile#[}"
+            current_profile="${current_profile%]}"
+            
+            # Check if the current profile matches the requested profile
+            if [[ "$current_profile" == "$profile" ]]; then
+                # Read next line for aws_access_key_id
+                IFS= read -r line
+                access_key_id=$(echo "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
+
+                # Read another line for aws_secret_access_key
+                IFS= read -r line
+                secret_access_key=$(echo "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
+
+                # Export the credentials as environment variables
+                export AWS_PROFILE="$profile"
+                export AWS_ACCESS_KEY_ID="$access_key_id"
+                export AWS_SECRET_ACCESS_KEY="$secret_access_key"
+                return
+            fi
+        fi
+    done < "$filepath"
+}
+
+function configure() {
     local file_path="$HOME/.aws/credentials"
 
     # Define error handler
@@ -79,107 +200,6 @@ function user_config() {
     else
         echo "Profile $profile not found."
     fi
-}
-
-function check_setup() {
-  local credentials_directory="$HOME/.aws/"
-  local file_path="$HOME/.aws/credentials"
-
-  if [ ! -d "$credentials_directory" ]; then
-    echo "Configuration directory not found."
-    echo "run ${0##*/} --configure"
-  elif [ ! -f "$file_path" ]; then
-    echo "Configuration file not found."
-    echo "run ${0##*/} --configure"
-  else
-    return
-  fi
-}
-
-# Function to display usage/help message
-function _usage() {
-
-cat << EOF
-
-S3Curl Version: $VERSION Summary:
-    Bash & Curl to interface with an S3 bucket.
-    Configure profiles and endpoints in the user_config section of $SCRIPTPATH
-
-Usage:
-    ${0##*/} --[command] --bucket=[s3_bucket]
-    --help       Display this help message and exit.
-    --version    Display the Version message and exit.
-	--configure  Run the credentials configuration.
-    --list       List the objects in the bucket.
-    --bucket     The S3 Bucket we are acting on.
-    --upload     Upload a file to the bucket with a specified object name.
-    --download   Download an object from the bucket.
-    --force      If the file is found locally, this is required to force download and overwrite the existing file.
-	--object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
-    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
-    --delete     Delete an object from the bucket, or a bucket.
-    --head       Display metadata and headers for the specified bucket or object.
-    --id         Profile from ~/.aws/credentials. If not set, default will be used.
-    --no-ssl     SSL is turned on by default but can be turned off with this argument.
-    --verbose    Enable enhanced output.
-
-Examples:
-    List bucket:      ./s3curl.sh --list --bucket=my_bucket
-    Head object:      ./s3curl.sh --head --bucket=my_bucket --object=myFile.zip
-    Upload object:    ./s3curl.sh --upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
-    Download object:  ./s3curl.sh --download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
-    Delete object:    ./s3curl.sh --delete --bucket=my_bucket --object=myFile.zip
-EOF
-}
-
-# Use ~/.aws/credentials to find the profile to use as the --id
-function credentials_setup() {
-
-    if [ ! -f "$HOME/.aws/credentials" ]; then
-        echo "$HOME/.aws/credentials does not exist"
-        exit 1
-    fi
-
-    local profile
-    for arg in "$@"; do
-        if [[ "$arg" == "--id="* ]]; then
-            profile="${arg#--id=}"
-            break
-        fi
-    done
-
-    if [ -z "$profile" ]; then
-        profile="default" # If --ID is not set, use default
-    fi
-
-    local filepath="$HOME/.aws/credentials" # Default aws cli credentials file location
-
-    while IFS= read -r line
-    do
-        if [[ $line == \[*\] ]]; then
-            # Extract profile name, remove brackets
-            current_profile="${line//[[:space:]]/}"
-            current_profile="${current_profile#[}"
-            current_profile="${current_profile%]}"
-            
-            # Check if the current profile matches the requested profile
-            if [[ "$current_profile" == "$profile" ]]; then
-                # Read next line for aws_access_key_id
-                IFS= read -r line
-                access_key_id=$(echo "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
-
-                # Read another line for aws_secret_access_key
-                IFS= read -r line
-                secret_access_key=$(echo "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
-
-                # Export the credentials as environment variables
-                export AWS_PROFILE="$profile"
-                export AWS_ACCESS_KEY_ID="$access_key_id"
-                export AWS_SECRET_ACCESS_KEY="$secret_access_key"
-                return
-            fi
-        fi
-    done < "$filepath"
 }
 
 # If a 403 is returned, print a special message because it could be multiple items
@@ -284,6 +304,8 @@ function list_objects() {
         return
     fi
 }
+
+
 
 # Function to display metadata and headers for the specified bucket
 function head_bucket() {
@@ -811,17 +833,7 @@ function delete_bucket() {
 }
 
 # Function to parse command-line arguments
-function parse_arguments() {
-    SCRIPTPATH="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 || exit ; pwd -P )"
-  
-    # If no arguments are given, run check_setup function and exit
-    if [ $# -eq 0 ]; then
-        _usage
-        echo ""
-        check_setup
-        exit 1
-    fi
-
+parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --list)
@@ -863,36 +875,46 @@ function parse_arguments() {
             --verbose)
                 verbose=true
                 shift ;;
-            --help)
-                _usage
-                exit 0 ;;
-            --version)
-                version_flag=true
-                shift ;;
             --configure)
                 configure_flag=true
                 shift ;;
+            --help)
+                _usage
+                exit 0 ;;
             *)
                 echo "Unknown option: $1"
-                _usage
                 exit 1 ;;
         esac
     done
 }
 
 # Check which operation to perform
-function s3curl_operation() {
+s3curl_operation() {
 
-    # Ensure we can operate
-    check_setup
+	# Ensure we can operate
+	check_setup
+
+    # Make sure default env is set
+	#set_profile "$profile"
+	credentials_setup "$@"
+	user_config
+
+
+    echo ""
+	echo "[debug start]"
+	echo "profile: $profile"
+	echo "AWS_PROFILE: $AWS_PROFILE"
+    echo "AWS_ACCESS_KEY_ID: $AWS_ACCESS_KEY_ID"
+    echo "AWS_SECRET_ACCESS_KEY: $AWS_SECRET_ACCESS_KEY"
+	echo "[debug end]"
+	echo ""
+	
 
     # Operation decisioning
-    if [ -n "$version_flag" ]; then
-        echo "S3Curl Version: $VERSION"
-    elif [ -n "$head_flag" ]; then
+    if [ -n "$head_flag" ]; then
         if [ -z "$bucket" ]; then
             echo "Error"
-            echo "Usage: $0 --head --bucket=[bucket_name] or $0 --head --bucket=[bucket_name] --object=[s3_object]"
+            echo "Usage: $0 --head --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name] or $0 --head --bucket=[bucket_name] --object=[s3_object]"
             exit 1
         elif [ -z "$object_name" ]; then
             head_bucket "$bucket"
@@ -900,35 +922,25 @@ function s3curl_operation() {
             head_object "$bucket" "$object_name"
         fi
     elif [ -n "$configure_flag" ]; then
-        user_config
-    elif [ -n "$head_flag" ]; then
-        if [ -z "$bucket" ]; then
-            echo "Error"
-            echo "Usage: $0 --head --bucket=[bucket_name] or $0 --head --bucket=[bucket_name] --object=[s3_object]"
-            exit 1
-        elif [ -z "$object_name" ]; then
-            head_bucket "$bucket"
-        else
-            head_object "$bucket" "$object_name"
-        fi
+        configure
     elif [ -n "$list_flag" ]; then
         if [ -z "$bucket" ]; then
             echo "Error"
-            echo "Usage: $0 --list --bucket=[bucket_name]"
+            echo "Usage: $0 --list --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name]"
             exit 1
         fi
         list_objects "$bucket"
     elif [ -n "$upload_flag" ]; then
         if [ -z "$file_to_upload" ] || [ -z "$bucket" ]; then
             echo "Error"
-            echo "Upload Usage: $0 --upload --bucket=[bucketname] --file=[local_file] [--object=[s3_object]]"
+            echo "Upload Usage: $0 --upload --id=prod --endpoint=s3.amazonaws.com --bucket=[bucketname] --file=[local_file] [--object=[s3_object]]"
             exit 1
         fi
         upload_file "$file_to_upload" "$bucket" "$object_name"
     elif [ -n "$download_flag" ]; then
         if [ -z "$object_name" ] || [ -z "$bucket" ]; then
             echo "Error"
-            echo "Download Usage: $0 --download --bucket=[bucket_name] --object=[s3_object] [--file=[local_file]]"
+            echo "Download Usage: $0 --download --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name] --object=[s3_object] [--file=[local_file]]"
             exit 1
         fi
         download_object "$object_name" "$file_to_download" "$bucket"
@@ -952,4 +964,4 @@ function s3curl_operation() {
 parse_arguments "$@"
 
 # Main Operation
-s3curl_operation
+s3curl_operation "$@"
