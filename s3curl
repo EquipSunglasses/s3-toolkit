@@ -934,7 +934,7 @@ s3curl_operation() {
     elif [ -n "$configure_flag" ]; then
         configure
     elif [ -n "$version_flag" ]; then
-        echo "${0##*/} Version: $VERSION"
+        echo -e "\033[1;32m${0##*/} Version: $VERSION\033[0m"
     elif [ -n "$list_flag" ]; then
         if [ -z "$bucket" ]; then
             echo "Error"
