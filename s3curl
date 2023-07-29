@@ -9,7 +9,7 @@ VERSION="1.2"
 # Endpoints can be changed to meet your needs
 # $profile must match the [profile] name in your ~/.aws/credentials file
 # If no profile is specified, [default] will be used
-# Set your default endpoint to match
+# Set your profile to match your endpoints
 
 # Start customizing here
 user_config() {
@@ -38,7 +38,7 @@ S3Curl Version: $VERSION Summary:
     Configure profiles and endpoints in the user_config section of $SCRIPTPATH
 
 Usage:
-    ${0##*/} --[command] --bucket=[s3_bucket]
+    ${0##*/} command --bucket=s3_bucket
     --help       Display this help message and exit.
     --version    Display the Version message and exit.
     --configure  Run the credentials configuration.
@@ -90,14 +90,13 @@ credentials_setup() {
     # Enable case-insensitive matching
     shopt -s nocasematch
     
-    #local profile="default"
+    local profile="default"
     local endpoint
-    
+    local profile_found="false" # Flag to track if the requested profile was found
+
     if [ "$configure_flag" == "true" ]; then
-      return
+        return
     fi
-    
-    profile="default"
 
     # Iterate over command line arguments
     for arg in "$@"; do
@@ -119,31 +118,35 @@ credentials_setup() {
     do
         if [[ $line == \[*\] ]]; then
             # Extract profile name, remove brackets
-            current_profile="${line//[[:space:]]/}"
-            current_profile="${current_profile#[}"
-            current_profile="${current_profile%]}"
+            local current_profile="${line//[[:space:]]/}"
+            local current_profile="${current_profile#[}"
+            local current_profile="${current_profile%]}"
             
             # Check if the current profile matches the requested profile
             if [[ "$current_profile" == "$profile" ]]; then
-
+                profile_found="true"
                 # Read next line for aws_access_key_id
                 IFS= read -r line
-                access_key_id=$(echo -e "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
+                export AWS_ACCESS_KEY_ID
+                AWS_ACCESS_KEY_ID=$(echo -e "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
 
                 # Read another line for aws_secret_access_key
                 IFS= read -r line
-                secret_access_key=$(echo -e "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
-
-                # Export the credentials as environment variables
-                export AWS_PROFILE="$profile"
-                export AWS_ACCESS_KEY_ID="$access_key_id"
-                export AWS_SECRET_ACCESS_KEY="$secret_access_key"
+                export AWS_SECRET_ACCESS_KEY
+                AWS_SECRET_ACCESS_KEY=$(echo -e "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
             fi
         fi
     done < "$filepath"
-    
+
     # Disable case-insensitive matching
     shopt -u nocasematch
+
+    # Check if the requested profile was found
+    if [ "$profile_found" == "false" ]; then
+        echo "Error: The profile [$profile] was not found in ~/.aws/credentials."
+        echo "Please use '${0##*/} --configure' to set up the credentials."
+        exit 1
+    fi
 }
 
 function configure() {
@@ -154,7 +157,7 @@ function configure() {
         echo -e "An error occurred while reading the credentials file."
         echo -e "Would you like to reset the file? (y/n): "
         read -r reset_choice
-        if [[ $reset_choice =~ ^[Yy]$ ]]; then
+        if [[ $reset_choice =~ ^[Yy]$|^$ ]]; then
             echo -e > "$file_path"
             echo -e "The credentials file has been reset."
         else
@@ -188,7 +191,7 @@ function configure() {
         echo -e "Available profiles:"
         echo -e "$profiles"
     
-        echo -e "Enter the profile you wish to modify (default): "
+        echo -e "Enter the profile you wish to modify: "
         read -r profile
         profile=${profile:-default}
     fi
@@ -211,7 +214,7 @@ function configure() {
 
         read -p "Are you sure you want to overwrite these values? (y/n) " -n 1 -r
         echo -e
-        if [[ $REPLY =~ ^[Yy]$ ]]
+        if [[ $REPLY =~ ^[Yy]$|^$ ]]
         then
           sed -i "/\[$profile\]/,/^\[.*\]$/ {s/^aws_access_key_id = .*$/aws_access_key_id = $aws_access_key_id/; s/^aws_secret_access_key = .*$/aws_secret_access_key = $aws_secret_access_key/}" "$file_path"
           echo -e "Credentials updated."
@@ -219,7 +222,7 @@ function configure() {
           echo -e "Aborted."
         fi
     else
-        echo -e "Profile $profile not found."
+        echo -e "Profile [$profile] not found."
     fi
 }
 
