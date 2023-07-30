@@ -3,35 +3,43 @@
 ## Running Notes
 ```
 This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
-It is designed to interface with the highest level API calls for list/head/upload/download/delete.
+It is designed to interface with the highest level API calls for list/head/upload/download/delete using v2 signatures.
 Each function in this application is a single API call.
 ```
 
 ## Configuration
 ```
-Add any customization to profiles and endpoints in s3curl: user_config
-sudo mv s3curl /bin/s3curl
-export PATH=$PATH:~/bin
-
-s3curl can now be called from anywhere.
-
-Be sure you have any enterprise certificates set up before starting.
+Be sure you have any enterprise certificates set up before starting
 export CURL_CA_BUNDLE=your-ca-certificates.crt
 
-Set up credentials with s3curl --configure
+Credentials are read in from ~/.aws/credentails and will use the profile specified. If you do not have one, you need to make one.
+Here is an example:
+[prod]
+aws_access_key_id = 193821893912830912309
+aws_secret_access_key = 19382189391283091230919382189
+[default]
+aws_access_key_id = 57382345435645912309
+aws_secret_access_key = 56382189391456878930919382176
+
+vi s3curl & edit your endpoints if not using NAM AWS.
+
+sudo mv s3curl /usr/local/bin
+
+If your distribution does not have it in PATH, add /usr/local/bin to your ~/.bashrc
+PATH=$PATH:/usr/local/bin
+
 ```
 ## Usage
 ```
-    s3curl --[command] --bucket=[s3_bucket]
     --help       Display this help message and exit.
     --version    Display the Version message and exit.
-	--configure  Run the credentials configuration.
+    --configure  Run the credentials configuration.
     --list       List the objects in the bucket.
     --bucket     The S3 Bucket we are acting on.
     --upload     Upload a file to the bucket with a specified object name.
     --download   Download an object from the bucket.
     --force      If the file is found locally, this is required to force download and overwrite the existing file.
-	--object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+    --object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
     --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
     --delete     Delete an object from the bucket, or a bucket.
     --head       Display metadata and headers for the specified bucket or object.
@@ -41,36 +49,32 @@ Set up credentials with s3curl --configure
 ```
 ## Examples
 ```
-    List bucket:      ./s3curl.sh --list --bucket=my_bucket
-    Head object:      ./s3curl.sh --head --bucket=my_bucket --object=myFile.zip
-    Upload object:    ./s3curl.sh --upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
-    Download object:  ./s3curl.sh --download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
-    Delete object:    ./s3curl.sh --delete --bucket=my_bucket --object=myFile.zip
-
-You can also manually specify the --id= & --endpoint=
+    List bucket:      s3curl list --bucket=my_bucket
+    Head object:      s3curl head --bucket=my_bucket --object=myFile.zip
+    Upload object:    s3curl upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
+    Download object:  s3curl download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
+    Delete object:    s3curl delete --bucket=my_bucket --object=myFile.zip
 ```
-
 ## Standalone Logged Operation
 ```
 command=$(./s3curl.sh \
 --id=default \
 --endpoint=s3.amazonaws.com \
 --head \
---bucket=yourBucket \
---object=objectOne.zip 2>&1 | tee -a headObject.log)
+--bucket=my_bucket \
+--object=myFile.zip 2>&1 | tee -a headObject.log)
 
 ```
 
 ## Automate From List
-```
 objects.txt Example
-
+```
 objectOne.zip
 objectTwo.mp3
 objectThree.tar
-
+```
 Scripting Example
-
+```
 #!/bin/bash
 objectList="./objects.txt"
 yourBucket="yourBucket"
@@ -88,9 +92,4 @@ while IFS= read -r line; do
     echo ""
 
 done < "$objectList"
-```
-## TO-DO
-```
-Response Code consolidation
---put operations: contentType acl calculateContentMd5 calculateSHA256 | These require copy or upload to work, curl commands cannot change metadata directly.
 ```

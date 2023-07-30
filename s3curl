@@ -2,7 +2,7 @@
 
 VERSION="1.2"
 
-# This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl.
+# This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl using v2 signatures.
 # It is designed to interface with the highest level API calls for list/head/upload/download/delete.
 # Each function in this application is a single API call.
 
@@ -13,7 +13,7 @@ VERSION="1.2"
 
 # Start customizing here
 user_config() {
-if [ "$profile" = "default" ]; then
+if [ "$profile" = "default" ] || [ "$profile" = "" ]; then
     endpoint="s3.amazonaws.com"
 fi
 if [ "$profile" = "dev" ]; then
@@ -38,7 +38,7 @@ S3Curl Version: $VERSION Summary:
     Configure profiles and endpoints in the user_config section of $SCRIPTPATH
 
 Usage:
-    ${0##*/} command --bucket=s3_bucket
+    ${0##*/} command --bucket=myBucket
     --help       Display this help message and exit.
     --version    Display the Version message and exit.
     --configure  Run the credentials configuration.
@@ -56,11 +56,11 @@ Usage:
     --verbose    Enable enhanced output.
 
 Examples:
-    List bucket:      ./s3curl.sh --list --bucket=my_bucket
-    Head object:      ./s3curl.sh --head --bucket=my_bucket --object=myFile.zip
-    Upload object:    ./s3curl.sh --upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
-    Download object:  ./s3curl.sh --download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
-    Delete object:    ./s3curl.sh --delete --bucket=my_bucket --object=myFile.zip
+    List bucket:      s3curl list --bucket=myBucket
+    Head object:      s3curl head --bucket=myBucket --object=myFile.zip
+    Upload object:    s3curl upload --file=myFile.zip --bucket=myBucket --object=myFile.zip
+    Download object:  s3curl download --bucket=myBucket --object=myFile.zip --file=myFile.zip
+    Delete object:    s3curl delete --bucket=myBucket --object=myFile.zip
 EOF
 }
 
@@ -111,7 +111,6 @@ credentials_setup() {
                 ;;
         esac
     done
-
     local filepath="$HOME/.aws/credentials" # Default aws cli credentials file location
 
     while IFS= read -r line
@@ -236,8 +235,68 @@ function check_credentials() {
 # Function to check the Response Code is not null or malformed and handle critical error
 function check_status_code() {
     local status_code="$1"
+    # Mangled or not expected response code
     if [ -z "$status_code" ] || ! [[ "$status_code" =~ ^[0-9]+$ ]]; then
         echo -e "Critical error. Invalid or non-numeric Response Code: $status_code"
+        exit 1
+    elif [ "$status_code" -eq 200 ]; then
+        return
+    elif [ "$status_code" -eq 201 ]; then
+        return
+    elif [ "$status_code" -eq 204 ] || [ "$object_delete" == "true" ]; then
+        echo -e "No Content: $object_name is deleted."
+        exit 0
+    elif [ "$status_code" -eq 204 ] || [ "$bucket_delete" == "true" ]; then
+        echo -e "No Content: ${bucket} is deleted"
+        exit 0
+    elif [ "$status_code" -eq 204 ] || ! [ "$bucket_delete" == "true" ] && ! [ "$object_delete" == "true" ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "No Content"
+        exit 0
+    elif [ "$status_code" -eq 400 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Bad Request: The server couldn't understand the request."
+        exit 1
+    elif [ "$status_code" -eq 401 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Unauthorized: Access credentials are missing or incorrect."
+        check_credentials
+        exit 1
+    elif [ "$status_code" -eq 403 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Forbidden: The credentials provided do not grant access to the resource."
+        check_credentials
+        exit 1
+    elif [ "$status_code" -eq 404 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Not Found: Bucket $bucket not found."
+        exit 1
+    elif [ "$status_code" -eq 429 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Too Many Requests: Please decrease the rate of your requests."
+        exit 1
+    elif [ "$status_code" -eq 500 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Internal Server Error: An unexpected server error occurred."
+        exit 1
+    elif [ "$status_code" -eq 501 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
+        exit 1
+    elif [ "$status_code" -eq 502 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
+        exit 1
+    elif [ "$status_code" -eq 503 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
+        exit 1
+    elif [ "$status_code" -eq 504 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
+        exit 1
+    else
+        echo -e "Unknown error. Response Code: $status_code"
         exit 1
     fi
 }
@@ -275,57 +334,13 @@ function list_objects() {
     # Check if the Response Code is critical
     check_status_code "$status_code"
 
-    # This has two inputs to check if we are heading a bucket or an object
-    if [ -n "$1" ] && [ -z "$2" ]; then
-        if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
-            if ! [ "$verbose" == "true" ]; then
-                local keys
-                keys=$(echo -e "$response":3 | grep -oE "<Key>[^<]+</Key>" | sed -e 's/<Key>\(.*\)<\/Key>/\1/g')
-                echo -e "$keys"
-            elif [ "$verbose" == "true" ]; then
-                # Print it all but ignore the HTTP Response Code that came with curl
-                echo -e "${response:3}" | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
-            fi
-        elif [ "$status_code" -eq 204 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "No Content: Bucket $bucket is empty."
-        elif [ "$status_code" -eq 400 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Bad Request: The server couldn't understand the request."
-        elif [ "$status_code" -eq 401 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Unauthorized: Access credentials are missing or incorrect."
-            check_credentials
-        elif [ "$status_code" -eq 403 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Forbidden: The credentials provided do not grant access to the resource."
-            check_credentials
-        elif [ "$status_code" -eq 404 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Not Found: Bucket $bucket not found."
-        elif [ "$status_code" -eq 429 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Too Many Requests: Please decrease the rate of your requests."
-        elif [ "$status_code" -eq 500 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Internal Server Error: An unexpected server error occurred."
-        elif [ "$status_code" -eq 501 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-        elif [ "$status_code" -eq 502 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-        elif [ "$status_code" -eq 503 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
-        elif [ "$status_code" -eq 504 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
-        else
-            echo -e "Unknown error. Response Code: $status_code"
-        fi
-    elif [ -n "$1" ] && [ -n "$2" ]; then
-        return
+    if [ "$verbose" == "true" ]; then
+        # Print it all but ignore the HTTP Response Code that came with curl
+        echo -e "${response:3}" | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
+    else
+        local keys
+        keys=$(echo -e "$response":3 | grep -oE "<Key>[^<]+</Key>" | sed -e 's/<Key>\(.*\)<\/Key>/\1/g')
+        echo -e "$keys"
     fi
 }
 
@@ -365,55 +380,12 @@ function head_bucket() {
     check_status_code "$status_code"
     
     # This has two inputs to check if we are heading a bucket or an object
-    if [ -n "$1" ] && [ -z "$2" ]; then
-        if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
-            if ! [ "$verbose" == "true" ]; then
-                echo -e "Bucket Exists: $bucket"
-                echo -e "Response Code: $status_code"
-            elif [ "$verbose" == "true" ]; then
-                    # Print it all but ignore the HTTP Response Code that came with curl
-                    echo -e "${response:3}" | sed '$s/HTTP Response Code:.*//' | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
-            fi
-        elif [ "$status_code" -eq 204 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "No Content: $bucket has no content."
-        elif [ "$status_code" -eq 400 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Bad Request: The server couldn't understand the request."
-        elif [ "$status_code" -eq 401 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Unauthorized: Access credentials are missing or incorrect."
-            check_credentials
-        elif [ "$status_code" -eq 403 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Forbidden: The credentials provided do not grant access to the resource."
-            check_credentials
-        elif [ "$status_code" -eq 404 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Not Found: Bucket:${bucket} not found."
-        elif [ "$status_code" -eq 429 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Too Many Requests: Please decrease the rate of your requests."
-        elif [ "$status_code" -eq 500 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Internal Server Error: An unexpected server error occurred."
-        elif [ "$status_code" -eq 501 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-        elif [ "$status_code" -eq 502 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-        elif [ "$status_code" -eq 503 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
-        elif [ "$status_code" -eq 504 ]; then
-            echo -e "Response Code: $status_code"
-            echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
-        else
-            echo -e "Unknown error. Response Code: $status_code"
-        fi
-    elif [ -n "$1" ] && [ -n "$2" ]; then
-        return
+    if [ "$verbose" == "true" ]; then
+        echo -e "${response:3}" | sed '$s/HTTP Response Code:.*//' | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
+    else
+        # Print it all but ignore the HTTP Response Code that came with curl
+        echo -e "Bucket Exists: $bucket"
+        echo -e "Response Code: $status_code"
     fi
 }
 
@@ -453,68 +425,29 @@ function head_object() {
     
     # Check if the Response Code is critical
     check_status_code "$status_code"
-    
-    if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
-        if ! [ "$verbose" == "true" ]; then
-            echo -e "$response" | head -n -2 # Do not print the empty line + response code
-        elif [ "$verbose" == "true" ]; then
-            echo -e "$response"
-        fi
-    elif [ "$status_code" -eq 204 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "No Content: Object $object in bucket $bucket has no content."
-    elif [ "$status_code" -eq 400 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Request: The server couldn't understand the request."
-    elif [ "$status_code" -eq 401 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Unauthorized: Access credentials are missing or incorrect."
-        check_credentials
-    elif [ "$status_code" -eq 403 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Forbidden: The credentials provided do not grant access to the resource."
-        check_credentials
-    elif [ "$status_code" -eq 404 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Found: Bucket:${bucket} or Object: $object not found."
-    elif [ "$status_code" -eq 429 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Too Many Requests: Please decrease the rate of your requests."
-    elif [ "$status_code" -eq 500 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Internal Server Error: An unexpected server error occurred."
-    elif [ "$status_code" -eq 501 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-    elif [ "$status_code" -eq 502 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-    elif [ "$status_code" -eq 503 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
-    elif [ "$status_code" -eq 504 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
+
+    if [ "$verbose" == "true" ]; then
+        echo -e "$response"
     else
-        echo -e "Unknown error. Response Code: $status_code"
+        echo -e "$response" | head -n -2 # Do not print the empty line + response code
     fi
 }
 
 # Function to upload a file to the specified bucket with a specified object name
 function upload_file() {
-    local file_to_upload="$1"
+    local file_name="$1"
     local bucket="$2"
     local object_name="$3"
 
     # Check if the file exists
-    if [ ! -f "$file_to_upload" ]; then
-        echo -e "Error: File not found - $file_to_upload"
+    if [ ! -f "$file_name" ]; then
+        echo -e "Error: File not found - $file_name"
         exit 1
     fi
 
     # If the object name is not supplied, assume the name of the file to upload
     if [ -z "$object_name" ]; then
-        object_name=$(basename "$file_to_upload")
+        object_name=$(basename "$file_name")
     fi
 
     local dateValue
@@ -539,7 +472,7 @@ function upload_file() {
 
     # Actual curl command to do PUT operation on s3 and check Response Code
     local response
-       response=$(curl "${curl_options[@]}" -s -o /dev/null -w "%{http_code}" -X PUT -T "${file_to_upload}" \
+       response=$(curl "${curl_options[@]}" -s -o /dev/null -w "%{http_code}" -X PUT -T "${file_name}" \
         -H "Host: ${bucket}.${endpoint}" \
         -H "Date: ${dateValue}" \
         -H "Content-Type: ${contentType}" \
@@ -555,46 +488,12 @@ function upload_file() {
     check_status_code "$status_code"
 
     # Check the Response Code and report the result
-    if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
-        echo -e "${file_to_upload} uploaded successfully."
+        
+    if [ "$verbose" == "true" ]; then
+        echo -e "${file_name} uploaded successfully."
         echo -e "Response Code: $status_code"
-    elif [ "$status_code" -eq 204 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "The object: $file_to_upload was uploaded successfully."
-    elif [ "$status_code" -eq 400 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Request: The server could not understand the request due to invalid syntax."
-    elif [ "$status_code" -eq 401 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Unauthorized: Access credentials are missing or incorrect."
-        check_credentials
-    elif [ "$status_code" -eq 403 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Forbidden: The credentials provided do not grant access to the resource."
-        check_credentials
-    elif [ "$status_code" -eq 404 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Found: The requested object: $file_to_upload could not be found on the server."
-    elif [ "$status_code" -eq 429 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Too Many Requests: The user has sent too many requests in a given amount of time."
-    elif [ "$status_code" -eq 500 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Internal Server Error: The server encountered an unexpected condition that prevented it from fulfilling the request."
-    elif [ "$status_code" -eq 501 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-    elif [ "$status_code" -eq 502 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-    elif [ "$status_code" -eq 503 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Service Unavailable: The server cannot handle the request due to a temporary overloading or maintenance."
-    elif [ "$status_code" -eq 504 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
     else
-        echo -e "Unknown error. Response Code: $status_code"
+        echo -e "${file_name} uploaded successfully."
     fi
 }
 
@@ -651,53 +550,20 @@ function download_object() {
     check_status_code "$status_code"
     
     # Check the Response Code and report the result
-    if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ]; then
+    if [ "$verbose" == "true" ]; then
         echo -e "${object_to_download} downloaded successfully."
         echo -e "Response Code: $status_code"
-    elif [ "$status_code" -eq 204 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "No Content: The server successfully processed the request and is not returning any content. The requested object was deleted successfully."
-    elif [ "$status_code" -eq 400 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Request: The server could not understand the request due to invalid syntax."
-    elif [ "$status_code" -eq 401 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Unauthorized: Access credentials are missing or incorrect."
-        check_credentials
-    elif [ "$status_code" -eq 403 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Forbidden: The credentials provided do not grant access to the resource."
-        check_credentials
-    elif [ "$status_code" -eq 404 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Found: The requested object: $object_to_download could not be found on the server."
-    elif [ "$status_code" -eq 429 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Too Many Requests: The user has sent too many requests in a given amount of time."
-    elif [ "$status_code" -eq 500 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Internal Server Error: The server encountered an unexpected condition that prevented it from fulfilling the request."
-    elif [ "$status_code" -eq 501 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-    elif [ "$status_code" -eq 502 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-    elif [ "$status_code" -eq 503 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Service Unavailable: The server cannot handle the request due to a temporary overloading or maintenance."
-    elif [ "$status_code" -eq 504 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
     else
-        echo -e "Unknown error. Response Code: $status_code"
+        echo -e "${object_to_download} downloaded successfully."
     fi
 }
 
 # Function to delete an object from the specified bucket
 function delete_object() {
+
     local object_to_delete="$1"
     local bucket="$2"
+    object_delete=true
     local dateValue
     dateValue=$(date -R)
     local filepath="/${bucket}/${object_to_delete}"
@@ -734,49 +600,18 @@ function delete_object() {
     check_status_code "$status_code"
 
     # Check the Response Code and report the result
-    if [ "$status_code" -eq 200 ] || [ "$status_code" -eq 201 ] || [ "$status_code" -eq 204 ]; then
+    if [ "$verbose" == "true" ]; then
         echo -e "${object_to_delete} deleted successfully."
         echo -e "Response Code: $status_code"
-    elif [ "$status_code" -eq 400 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Request: The server could not understand the request due to invalid syntax."
-    elif [ "$status_code" -eq 401 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Unauthorized: Access credentials are missing or incorrect."
-        check_credentials
-    elif [ "$status_code" -eq 403 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Forbidden: The credentials provided do not grant access to the resource."
-        check_credentials
-    elif [ "$status_code" -eq 404 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Found: The requested object to delete could not be found on the server."
-    elif [ "$status_code" -eq 429 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Too Many Requests: The user has sent too many requests in a given amount of time."
-    elif [ "$status_code" -eq 500 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Internal Server Error: The server encountered an unexpected condition that prevented it from fulfilling the request."
-    elif [ "$status_code" -eq 501 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-    elif [ "$status_code" -eq 502 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-    elif [ "$status_code" -eq 503 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Service Unavailable: The server cannot handle the request due to a temporary overloading or maintenance."
-    elif [ "$status_code" -eq 504 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
     else
-        echo -e "Unknown error. Response Code: $status_code"
+        echo -e "${object_to_delete} deleted successfully."
     fi
 }
 
 # Function to delete an S3 bucket
 function delete_bucket() {
     local bucket="$1"
+    bucket_delete=true
     local dateValue
     dateValue=$(date -R)
     local signature_string="DELETE\n\n\n${dateValue}\n/${bucket}/"
@@ -811,57 +646,23 @@ function delete_bucket() {
     check_status_code "$status_code"
 
     # Check the Response Code and report the result
-    if [ "$status_code" -eq 204 ]; then
+    if [ "$verbose" == "true" ]; then
         echo -e "The bucket ${bucket} was deleted successfully."
         echo -e "Response Code: $status_code"
-    elif [ "$status_code" -eq 400 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Request: The server could not understand the request due to invalid syntax."
-    elif [ "$status_code" -eq 401 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Unauthorized: Access credentials are missing or incorrect."
-        check_credentials
-    elif [ "$status_code" -eq 403 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Forbidden: The credentials provided do not grant access to the resource."
-        check_credentials
-    elif [ "$status_code" -eq 404 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Found: The bucket to delete could not be found on the server."
-    elif [ "$status_code" -eq 409 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Conflict: The bucket could not be deleted because it is not empty."
-    elif [ "$status_code" -eq 429 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Too Many Requests: The user has sent too many requests in a given amount of time."
-    elif [ "$status_code" -eq 500 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Internal Server Error: The server encountered an unexpected condition that prevented it from fulfilling the request."
-    elif [ "$status_code" -eq 501 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
-    elif [ "$status_code" -eq 502 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
-    elif [ "$status_code" -eq 503 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Service Unavailable: The server cannot handle the request due to a temporary overloading or maintenance."
-    elif [ "$status_code" -eq 504 ]; then
-        echo -e "Response Code: $status_code"
-        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
     else
-        echo -e "Unknown error. Response Code: $status_code"
+        echo -e "The bucket ${bucket} was deleted successfully."
     fi
 }
 
 # Function to parse command-line arguments
 parse_arguments() {
+verbose=false
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --list|-list|list|--ls|-ls|ls)
                 list_flag=true
                 shift ;;
-            --upload|-upload|upload)
+            --upload|-upload|upload|--put|-put|put)
                 upload_flag=true
                 shift ;;
             --download|-download|download)
@@ -877,7 +678,7 @@ parse_arguments() {
                 object_name="${1#*=}"
                 shift ;;
             --file=*|-file=*|file=*)
-                file_to_upload="${1#*=}"
+                file_name="${1#*=}"
                 shift ;;
             --force|-force|force)
                 force_download=true
@@ -894,13 +695,13 @@ parse_arguments() {
             --no-ssl|-no-ssl|no-ssl|--nossl|-nossl|nossl)
                 ssl=false
                 shift ;;
-            --verbose|-verbose|verbose)
+            --verbose|-verbose|verbose|--v|-v|v|--debug|-debug|debug)
                 verbose=true
                 shift ;;
             --configure|-configure|configure|--config|-config|config)
                 configure_flag=true
                 shift ;;
-            --version|-version|version|--v|-v|v)
+            --version|-version|version)
                 version_flag=true
                 shift ;;
             --help|help|-help)
@@ -927,7 +728,7 @@ s3curl_operation() {
     if [ -n "$head_flag" ]; then
         if [ -z "$bucket" ]; then
             echo -e "Error"
-            echo -e "Usage: $0 --head --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name] or $0 --head --bucket=[bucket_name] --object=[s3_object]"
+            echo -e "Usage: $0 --head --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name or $0 --head --bucket=bucket_name --object=s3_object"
             exit 1
         elif [ -z "$object_name" ]; then
             head_bucket "$bucket"
@@ -939,27 +740,27 @@ s3curl_operation() {
     elif [ -n "$version_flag" ]; then
         echo -e -e "\033[1;32m${0##*/} Version: $VERSION\033[0m"
     elif [ -n "$list_flag" ]; then
-        if [ -z "$bucket" ]; then
+        if [ -z "$bucket" ] || [ -n "$object_name" ] || [ -n "$file_name" ]; then
             echo -e "Error"
-            echo -e "Usage: $0 --list --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name]"
+            echo -e "Usage: $0 --list --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name"
             exit 1
         fi
         list_objects "$bucket"
     elif [ -n "$upload_flag" ]; then
-        if [ -z "$file_to_upload" ] || [ -z "$bucket" ]; then
+        if [ -z "$file_name" ] || [ -z "$bucket" ]; then
             echo -e "Error"
-            echo -e "Upload Usage: $0 --upload --id=prod --endpoint=s3.amazonaws.com --bucket=[bucketname] --file=[local_file] [--object=[s3_object]]"
+            echo -e "Upload Usage: $0 --upload --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name --file=local_file --object=s3_object"
             exit 1
         fi
-        upload_file "$file_to_upload" "$bucket" "$object_name"
+        upload_file "$file_name" "$bucket" "$object_name"
     elif [ -n "$download_flag" ]; then
         if [ -z "$object_name" ] || [ -z "$bucket" ]; then
             echo -e "Error"
-            echo -e "Download Usage: $0 --download --id=prod --endpoint=s3.amazonaws.com --bucket=[bucket_name] --object=[s3_object] [--file=[local_file]]"
+            echo -e "Download Usage: $0 --download --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name --object=s3_object --file=local_file"
             exit 1
         fi
         download_object "$object_name" "$file_to_download" "$bucket"
-    elif [ -n "$delete_flag" ]; then
+    elif [ -n "$delete_flag" ] || [ -n "$file_name" ]; then
         if [ -n "$bucket" ] && [ -n "$object_name" ]; then
             delete_object "$object_name" "$bucket"
         elif [ -n "$bucket" ] && [ -z "$object_name" ]; then
