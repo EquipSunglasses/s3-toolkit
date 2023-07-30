@@ -12,6 +12,8 @@ Each function in this application is a single API call.
 Be sure you have any enterprise certificates set up before starting
 export CURL_CA_BUNDLE=your-ca-certificates.crt
 
+Set up credentials with s3curl --configure
+
 Credentials are read in from ~/.aws/credentails and will use the profile specified. If you do not have one, you need to make one.
 Here is an example:
 [prod]
@@ -24,7 +26,6 @@ aws_secret_access_key = 56382189391456878930919382176
 vi s3curl & edit your endpoints if not using NAM AWS.
 
 sudo mv s3curl /usr/local/bin
-
 If your distribution does not have it in PATH, add /usr/local/bin to your ~/.bashrc
 PATH=$PATH:/usr/local/bin
 
@@ -54,6 +55,7 @@ PATH=$PATH:/usr/local/bin
     Upload object:    s3curl upload --file=myFile.zip --bucket=my_bucket --object=myFile.zip
     Download object:  s3curl download --bucket=my_bucket --object=myFile.zip --file=myFile.zip
     Delete object:    s3curl delete --bucket=my_bucket --object=myFile.zip
+	You can also manually specify the --id= & --endpoint=
 ```
 ## Standalone Logged Operation
 ```
@@ -93,3 +95,6 @@ while IFS= read -r line; do
 
 done < "$objectList"
 ```
+
+## TO-DO
+- AWS V4 Signatures & Put Operations
