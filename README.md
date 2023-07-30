@@ -14,10 +14,6 @@ export CURL_CA_BUNDLE=your-ca-certificates.crt
 ```
 sudo mv s3curl /usr/local/bin
 ```
-- If your distribution does not have it in PATH, add /usr/local/bin to your ~/.bashrc
-```
-PATH=$PATH:/usr/local/bin
-```
 - Set up credentials with s3curl --configure
 
 Example ~/.aws/credentials:
