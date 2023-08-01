@@ -26,7 +26,6 @@ if [ "$profile" = "prod" ]; then
     endpoint="s3.amazonaws.com"
 fi
 }
-# Stop customizing here
 
 # Function to display usage/help message
 function _usage() {
@@ -683,7 +682,7 @@ verbose=false
             --force|-force|force)
                 force_download=true
                 shift ;;
-            --head|-head|head)
+            --HEAD|-HEAD|HEAD|--head|-head|head)
                 head_flag=true
                 shift ;;
             --id=*|-id=*|id=*)
@@ -704,7 +703,7 @@ verbose=false
             --version|-version|version)
                 version_flag=true
                 shift ;;
-            --help|help|-help)
+            --help|-help|help)
                 _usage
                 exit 0 ;;
             *)

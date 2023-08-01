@@ -40,6 +40,7 @@ aws_secret_access_key = 56382189391456878930919382176
     --delete     Delete an object from the bucket, or a bucket
     --head       Display metadata and headers for the specified bucket or object
     --id         Profile from ~/.aws/credentials. If not set, default will be used
+    --endpoint   S3 connection endpoint.
     --no-ssl     SSL is turned on by default but can be turned off with this argument
     --verbose    Enable enhanced output
 ```
@@ -55,11 +56,11 @@ aws_secret_access_key = 56382189391456878930919382176
 ```
 ## Standalone Logged Operation
 ```
-command=$(./s3curl.sh \
+command=$(s3curl \
 --id=default \
 --endpoint=s3.amazonaws.com \
 --head \
---bucket=my_bucket \
+--bucket=myBucket \
 --object=myFile.zip 2>&1 | tee -a headObject.log)
 ```
 ## Automate From List
@@ -76,11 +77,11 @@ objectList="./objects.txt"
 yourBucket="yourBucket"
 
 while IFS= read -r line; do
-    command=$(./s3curl.sh \
+    command=$(s3curl \
     --id=default \
     --endpoint=s3.amazonaws.com \
     --head \
-    --bucket="$yourBucket" \
+    --bucket="$myBucket" \
     --object="$i") 2>&1
     
     echo "Object: $line" | tee -a headObject.log
@@ -91,4 +92,4 @@ done < "$objectList"
 ```
 
 ## TO-DO
-- AWS V4 Signatures & Put Operations
+- Put Operations
