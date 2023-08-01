@@ -11,27 +11,33 @@ VERSION="1.2"
 # export CURL_CA_BUNDLE=your_ca_certificate.crt
 
 ## Start customizing here
-# Add your file/object directory path here
-LOCAL_DIR="$HOME/objects/" # Change me
+# Add your file/object directory path for GETS and PUTS here
+# You can set a different location with --file= without having to edit this file
+LOCAL_DIR="$HOME/objects/"
 
-## Endpoints can be changed to meet your needs
-# $profile must match the [profile] name in your ~/.aws/credentials file
+## Default Buckets and Endpoints can be changed to meet your needs
+# The $profile must match the [profile] name in your ~/.aws/credentials file
 # If no profile is specified, [default] will be used
+# You can set a different endpoint or bucket with --endpoint= or --bucket without having to edit this file
 function user_config() {
     case "$profile" in
 
         "dev")
-            ENDPOINT="amazonaws.com" # Change me
+            ENDPOINT=""
+			BUCKET=""
             ;;
         "uat")
-            ENDPOINT="amazonaws.com" # Change me
+            ENDPOINT=""
+			BUCKET=""
             ;;
         "prod")
-            ENDPOINT="amazonaws.com" # Change me
+            ENDPOINT=""
+			BUCKET=""
             ;;
         *)
             # Default case (includes when "$profile" is "default" or "")
-            ENDPOINT="amazonaws.com" # Change me
+            ENDPOINT="amazonaws.com"
+			BUCKET=""
             ;;
     esac
 }
@@ -81,9 +87,9 @@ Usage:
     --endpoint   S3 connection endpoint.
 
 Examples:
-    ./s4curl GET --object=myObject.txt --file=./local_dir/myObject.txt --bucket=myBucket
-    ./s4curl PUT --file=./local_dir/myObject.txt --object=myObject.txt --bucket=myBucket
-    ./s4curl DELETE --object=myObject.txt --bucket=myBucket
+    ./s4curl GET --object=myObject.txt --file=./local_dir/myObject.txt
+    ./s4curl PUT --file=./local_dir/myObject.txt --object=myObject.txt
+    ./s4curl DELETE --object=myObject.txt
     ./s4curl LIST --bucket=myBucket
 
 EOF
@@ -109,7 +115,7 @@ function parse_arguments() {
             --no-ssl|no-ssl|-no-ssl|--nossl|nossl|-nossl)
                 nossl=true
                 shift ;;
-            --force|force|-force)
+            --force|-force|force)
                 force=true
                 shift ;;
             --head|head|-head|--HEAD|HEAD|-HEAD)
@@ -131,11 +137,12 @@ function parse_arguments() {
                         ;;
                 esac
                 shift ;;
-            GET|get|PUT|put|DELETE|delete)
+            GET|PUT|DELETE)
                 HTTP_REQUEST_METHOD="$1"
                 object_delete=true
                 shift ;;
             LIST|list|LS|ls|-list|-ls)
+			    HTTP_REQUEST_METHOD="$1"
                 list_flag=true
                 shift ;;
             --id=*|id=*|-id=*)
