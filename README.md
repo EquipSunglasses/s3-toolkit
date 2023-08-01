@@ -27,34 +27,34 @@ aws_secret_access_key = 56382189391456878930919382176
 ```
 ## Usage:
 ```
-    s4curl command --object=myObject.txt --bucket=myBucket
+s4curl command --object=myObject.txt --bucket=myBucket
 
-    GET          GET an object from an S3 Bucket.
-    PUT          PUT an object from an S3 Bucket.
-    DELETE       DELETE an object from an S3 Bucket.
-    LIST         LIST a bucket. This is a GET v2 request.
+GET          GET an object from an S3 Bucket.
+PUT          PUT an object from an S3 Bucket.
+DELETE       DELETE an object from an S3 Bucket.
+LIST         LIST a bucket. This is a GET v2 request.
 
-    --object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
-    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
-    --bucket     The S3 Bucket we are acting on.
+--object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+--file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
+--bucket     The S3 Bucket we are acting on.
 
-    --configure  Run the credentials configuration.
-    --help       Display this help message and exit.
-    --version    Display the Version message and exit.
-    --no-ssl     SSL is turned on by default but can be turned off with this argument.
-    --verbose    Enable enhanced output.
-    --force      If the file is found locally, this is required to force download and overwrite the existing file.
-    --id         Profile from ~/.aws/credentials. If not set, default will be used.
-    --endpoint   S3 connection endpoint.
+--configure  Run the credentials configuration.
+--help       Display this help message and exit.
+--version    Display the Version message and exit.
+--no-ssl     SSL is turned on by default but can be turned off with this argument.
+--verbose    Enable enhanced output.
+--force      If the file is found locally, this is required to force download and overwrite the existing file.
+--id         Profile from ~/.aws/credentials. If not set, default will be used.
+--endpoint   S3 connection endpoint.
 ```
 ## Examples
 ```
-    ./s4curl GET --object=myObject.txt --file=./local_dir/myObject.txt --bucket=myBucket
-    ./s4curl PUT --file=./local_dir/myObject.txt --object=myObject.txt --bucket=myBucket
-    ./s4curl DELETE --object=myObject.txt --bucket=myBucket
-    ./s4curl LIST --bucket=myBucket
+./s4curl GET --object=myObject.txt --file=./local_dir/myObject.txt --bucket=myBucket
+./s4curl PUT --file=./local_dir/myObject.txt --object=myObject.txt --bucket=myBucket
+./s4curl DELETE --object=myObject.txt --bucket=myBucket
+./s4curl LIST --bucket=myBucket
 
-    You can also manually specify the --id= & --endpoint=
+You can also manually specify the --id= & --endpoint=
 ```
 ## Standalone Logged Operation
 ```
