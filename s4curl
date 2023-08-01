@@ -155,10 +155,6 @@ function parse_arguments() {
         LOCAL_FILE="$S3_OBJECT"
     fi
     
-    if [[ $LOCAL_FILE == \~/* ]]; then
-        LOCAL_FILE="${LOCAL_FILE/#\~/$HOME}"
-    fi
-    
     if [[ -z "$BUCKET" ]]; then
         echo "Error: --bucket argument must be provided"
         usage
