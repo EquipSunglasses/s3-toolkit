@@ -12,7 +12,10 @@ export CURL_CA_BUNDLE=your-ca-certificates.crt
 ```
 - vi s4curl & edit your endpoints if not using NAM AWS
 ```
+sudo curl -s https://raw.githubusercontent.com/EquipSunglasses/s4curl/master/s4curl -o /usr/local/bin/s4curl && chmod +x /usr/local/bin/s4curl
+or
 sudo mv s4curl /usr/local/bin
+sudo chmod +x /usr/local/bin/s4curl
 ```
 - Set up credentials with s4curl --configure
 
