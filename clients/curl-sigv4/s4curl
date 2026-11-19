@@ -1,0 +1,543 @@
+#!/usr/bin/env bash
+
+VERSION="1.2"
+
+## This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl using v4 signatures.
+# It is designed to interface with the highest level API calls for GET/PUT/DELETE.
+# Each function in this application is a single API call.
+
+## Setup
+# sudo mv s4curl /usr/local/bin
+# export CURL_CA_BUNDLE=your_ca_certificate.crt
+
+## Start customizing here
+# Add your file/object directory path for GETS and PUTS here
+# You can set a different location with --file= without having to edit this file
+LOCAL_DIR="$HOME/objects/"
+
+## Default Buckets and Endpoints can be changed to meet your needs
+# The $profile must match the [profile] name in your ~/.aws/credentials file
+# If no profile is specified, [default] will be used
+# You can set a different endpoint or bucket with --endpoint= or --bucket without having to edit this file
+function user_config() {
+    case "$profile" in
+
+        "dev")
+            ENDPOINT=""
+			BUCKET=""
+            ;;
+        "uat")
+            ENDPOINT=""
+			BUCKET=""
+            ;;
+        "prod")
+            ENDPOINT=""
+			BUCKET=""
+            ;;
+        *)
+            # Default case (includes when "$profile" is "default" or "")
+            ENDPOINT="amazonaws.com"
+			BUCKET=""
+            ;;
+    esac
+}
+## Stop customizing here
+
+# Variables
+mkdir -p "$LOCAL_DIR" >/dev/null 2>&1
+AWS_ACCESS_KEY_ID=''
+AWS_SECRET_ACCESS_KEY=''
+AWS_SERVICE='s3'
+AWS_REGION='us-east-1'
+S3_OBJECT=""
+LOCAL_FILE=""
+BUCKET=""
+HTTP_REQUEST_METHOD=""
+verbose="false"
+nossl="false"
+force="false"
+
+# Help/Usage message
+function usage() {
+
+cat << EOF
+
+S4Curl Version: $VERSION Summary:
+    Bash & Curl to interface with an S3 bucket using v4 Signature
+
+Usage:
+    ${0##*/} command --object=myObject.txt --bucket=myBucket
+
+    GET          GET an object from an S3 Bucket.
+    PUT          PUT an object from an S3 Bucket.
+    DELETE       DELETE an object from an S3 Bucket.
+    LIST         LIST a bucket. This is a v2 request.
+
+    --object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
+    --bucket     The S3 Bucket we are acting on.
+
+    --configure  Run the credentials configuration.
+    --help       Display this help message and exit.
+    --version    Display the Version message and exit.
+    --no-ssl     SSL is turned on by default but can be turned off with this argument.
+    --verbose    Enable enhanced output.
+    --force      If the file is found locally, this is required to force download and overwrite the existing file.
+    --id         Profile from ~/.aws/credentials. If not set, default will be used
+    --endpoint   S3 connection endpoint.
+
+Examples:
+    ./s4curl GET --object=myObject.txt --file=./local_dir/myObject.txt
+    ./s4curl PUT --file=./local_dir/myObject.txt --object=myObject.txt
+    ./s4curl DELETE --object=myObject.txt
+    ./s4curl LIST --bucket=myBucket
+
+EOF
+}
+
+# Read in the arguments
+function parse_arguments() {
+    while (( $# )); do
+        case "$1" in
+            --help|help|-help)
+                usage
+                exit 0 ;;
+            --version|version|-version)
+                echo "S4Curl Version: $VERSION"
+                exit 0 ;;
+            --configure|configure|-configure)
+                configure_flag=true
+                configure
+                exit 0 ;;
+            --verbose|verbose|-verbose|--v|v|-v|--debug|debug|-debug)
+                verbose=true
+                shift ;;
+            --no-ssl|no-ssl|-no-ssl|--nossl|nossl|-nossl)
+                nossl=true
+                shift ;;
+            --force|-force|force)
+                force=true
+                shift ;;
+            --head|head|-head|--HEAD|HEAD|-HEAD)
+                HTTP_REQUEST_METHOD="$1"
+                head_flag=true
+                shift ;;
+            --object=*|--file=*|--bucket=*)
+                key="${1%=*}"
+                val="${1#*=}"
+                case "$key" in
+                    --object)
+                        S3_OBJECT="$val"
+                        ;;
+                    --file)
+                        LOCAL_FILE="$val"
+                        ;;
+                    --bucket)
+                        BUCKET="$val"
+                        ;;
+                esac
+                shift ;;
+            GET|PUT|DELETE)
+                HTTP_REQUEST_METHOD="$1"
+                object_delete=true
+                shift ;;
+            LIST|list|LS|ls|-list|-ls)
+			    HTTP_REQUEST_METHOD="$1"
+                list_flag=true
+                shift ;;
+            --id=*|id=*|-id=*)
+                profile="${1#*=}"
+                shift ;;
+            --endpoint=*|endpoint=*|-endpoint=*)
+                ENDPOINT="${1#*=}"
+                shift ;;
+            *)
+                echo "Error: Invalid argument '$1'"
+                usage
+                exit 1 ;;
+        esac
+    done
+
+    if [[ -z "$LOCAL_FILE" ]]; then
+        LOCAL_FILE="$S3_OBJECT"
+    fi
+    
+    if [[ -z "$BUCKET" ]]; then
+        echo "Error: --bucket argument must be provided"
+        usage
+        exit 1
+    fi
+    
+    AWS_SERVICE_ENDPOINT_URL="${BUCKET}.${AWS_SERVICE}.${ENDPOINT}"
+}
+
+# Ensure we can operate
+function check_setup() {
+  credentials_directory="$HOME/.aws/"
+  file_path="$HOME/.aws/credentials"
+  
+  if [ "$configure_flag" == "true" ]; then
+    return
+  fi
+
+  if [ ! -d "$credentials_directory" ]; then
+    echo -e "Configuration directory not found."
+    echo -e "run ${0##*/} --configure"
+    exit 1
+  elif [ ! -f "$file_path" ]; then
+    echo -e "Configuration file not found."
+    echo -e "run ${0##*/} --configure"
+    exit 1
+  else
+    return
+  fi
+}
+
+# Use ~/.aws/credentials to find the profile to use as the --id
+function credentials_setup() {
+    # Enable case-insensitive matching
+    shopt -s nocasematch
+    
+    profile="default"
+    profile_found="false" # Flag to track if the requested profile was found
+
+    if [ "$configure_flag" == "true" ]; then
+        return
+    fi
+
+    # Iterate over command line arguments
+    for arg in "$@"; do
+        case "$arg" in
+            --id=*)
+                # Extract the value of --id
+                profile="${arg#--id=}"
+                ;;
+            --endpoint=*)
+                # Extract the value of --ENDPOINT
+                ENDPOINT="${arg#--ENDPOINT=}"
+                ;;
+        esac
+    done
+    filepath="$HOME/.aws/credentials" # Default aws cli credentials file location
+
+    while IFS= read -r line
+    do
+        if [[ $line == \[*\] ]]; then
+            # Extract profile name, remove brackets
+            current_profile="${line//[[:space:]]/}"
+            current_profile="${current_profile#[}"
+            current_profile="${current_profile%]}"
+            
+            # Check if the current profile matches the requested profile
+            if [[ "$current_profile" == "$profile" ]]; then
+                profile_found="true"
+                # Read next line for aws_access_key_id
+                IFS= read -r line
+                export AWS_ACCESS_KEY_ID
+                AWS_ACCESS_KEY_ID=$(echo -e "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
+
+                # Read another line for aws_secret_access_key
+                IFS= read -r line
+                export AWS_SECRET_ACCESS_KEY
+                AWS_SECRET_ACCESS_KEY=$(echo -e "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
+            fi
+        fi
+    done < "$filepath"
+
+    # Disable case-insensitive matching
+    shopt -u nocasematch
+
+    # Check if the requested profile was found
+    if [ "$profile_found" == "false" ]; then
+        echo "Error: The profile [$profile] was not found in ~/.aws/credentials."
+        echo "Please use '${0##*/} --configure' to set up the credentials."
+        exit 1
+    fi
+}
+
+function configure() {
+    file_path="$HOME/.aws/credentials"
+
+    # Define error handler
+    reset_credentials() {
+        echo -e "An error occurred while reading the credentials file."
+        echo -e "Would you like to reset the file? (y/n): "
+        read -r reset_choice
+        if [[ $reset_choice =~ ^[Yy]$|^$ ]]; then
+            echo -e > "$file_path"
+            echo -e "The credentials file has been reset."
+        else
+            echo -e "The file was not reset."
+            exit 1
+        fi
+    }
+
+    # Set the error handler
+    trap reset_credentials ERR
+  
+    mkdir -p "$HOME/.aws/"
+
+    profiles
+    if [ -f "$file_path" ]; then
+      profiles=$(grep -o '\[.*\]' "$file_path" | tr -d '[]') >/dev/null
+    fi
+
+    if [ -z "$profiles" ]; then
+        echo -e "No profiles found."
+        reset_credentials
+        echo -e "Enter a name for a new profile: "
+        read -r profile
+        {  
+           echo -e "[$profile]"
+           echo -e "aws_access_key_id = "
+           echo -e "aws_secret_access_key = "
+        } >> "$file_path"
+        echo -e "Created new profile: $profile"
+    else
+        echo -e "Available profiles:"
+        echo -e "$profiles"
+    
+        echo -e "Enter the profile you wish to modify: "
+        read -r profile
+        profile=${profile:-default}
+    fi
+  
+    if grep -q "\[$profile\]" "$file_path"; then
+        current_aws_access_key_id=$(grep -A2 "\[$profile\]" "$file_path" | grep 'aws_access_key_id' | cut -d'=' -f2 | xargs)
+        current_aws_secret_access_key=$(grep -A2 "\[$profile\]" "$file_path" | grep 'aws_secret_access_key' | cut -d'=' -f2 | xargs)
+
+        echo -e "Enter the new access key ID (leave blank to keep $current_aws_access_key_id): "
+        read -r aws_access_key_id
+        # If no input is given, use the current value
+        aws_access_key_id=${aws_access_key_id:-$current_aws_access_key_id}
+
+        echo -e "Enter the new secret access key (leave blank to keep $current_aws_secret_access_key): "
+        read -r aws_secret_access_key
+        # If no input is given, use the current value
+        aws_secret_access_key=${aws_secret_access_key:-$current_aws_secret_access_key}
+
+        read -p "Are you sure you want to overwrite these values? (y/n) " -n 1 -r
+        echo -e
+        if [[ $REPLY =~ ^[Yy]$|^$ ]]
+        then
+          sed -i "/\[$profile\]/,/^\[.*\]$/ {s/^aws_access_key_id = .*$/aws_access_key_id = $aws_access_key_id/; s/^aws_secret_access_key = .*$/aws_secret_access_key = $aws_secret_access_key/}" "$file_path"
+          echo -e "Credentials updated."
+        else
+          echo -e "Aborted."
+        fi
+    else
+        echo -e "Profile [$profile] not found."
+    fi
+}
+
+# If a 403 is returned, print a special message because it could be multiple items
+function check_credentials() {
+    echo -e "Please check your access key, secret key, or certificate."
+    echo -e "run: export CURL_CA_BUNDLE=your-ca-certificates.crt"
+    #echo -e "export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt" # Default certificate chain
+}
+
+# Execute the requests
+function v4request() {
+  # Create an SHA-256 hash in hexadecimal.
+  hash_sha256() {
+    printf "${1}" | openssl dgst -sha256 | sed 's/^.* //'
+  }
+  
+  # Create an SHA-256 hmac in hexadecimal.
+  hmac_sha256() {
+    key="$1"
+    data="$2"
+    printf "${data}" | openssl dgst -sha256 -mac HMAC -macopt "${key}" | sed 's/^.* //'
+  }
+
+  CURRENT_DATE_DAY="$(date -u '+%Y%m%d')"
+  CURRENT_DATE_TIME="$(date -u '+%H%M%S')"
+  CURRENT_DATE_ISO8601="${CURRENT_DATE_DAY}T${CURRENT_DATE_TIME}Z"
+
+  if [ "$HTTP_REQUEST_METHOD" = "PUT" ]; then 
+    HTTP_REQUEST_PAYLOAD=$(cat "$LOCAL_FILE")
+  else
+    HTTP_REQUEST_PAYLOAD=''
+  fi
+
+  HTTP_REQUEST_PAYLOAD_HASH=$(hash_sha256 "$HTTP_REQUEST_PAYLOAD")
+  HTTP_CANONICAL_REQUEST_URI="/${S3_OBJECT}"
+  HTTP_CANONICAL_REQUEST_QUERY_STRING=''
+  HTTP_REQUEST_CONTENT_TYPE='application/x-www-form-urlencoded'
+  HTTP_CANONICAL_REQUEST_HEADERS="content-type:${HTTP_REQUEST_CONTENT_TYPE}\nhost:${AWS_SERVICE_ENDPOINT_URL}\nx-amz-content-sha256:${HTTP_REQUEST_PAYLOAD_HASH}\nx-amz-date:${CURRENT_DATE_ISO8601}"
+  HTTP_REQUEST_SIGNED_HEADERS="content-type;host;x-amz-content-sha256;x-amz-date"
+  HTTP_CANONICAL_REQUEST="${HTTP_REQUEST_METHOD}\n${HTTP_CANONICAL_REQUEST_URI}\n${HTTP_CANONICAL_REQUEST_QUERY_STRING}\n${HTTP_CANONICAL_REQUEST_HEADERS}\n\n${HTTP_REQUEST_SIGNED_HEADERS}\n${HTTP_REQUEST_PAYLOAD_HASH}"
+
+# Create the signature.
+create_signature() {
+  stringToSign="AWS4-HMAC-SHA256\n${CURRENT_DATE_ISO8601}\n${CURRENT_DATE_DAY}/${AWS_REGION}/${AWS_SERVICE}/aws4_request\n$(hash_sha256 "${HTTP_CANONICAL_REQUEST}")"
+  dateKey=$(hmac_sha256 key:"AWS4${AWS_SECRET_ACCESS_KEY}" "${CURRENT_DATE_DAY}")
+  regionKey=$(hmac_sha256 hexkey:"${dateKey}" "${AWS_REGION}")
+  serviceKey=$(hmac_sha256 hexkey:"${regionKey}" "${AWS_SERVICE}")
+  signingKey=$(hmac_sha256 hexkey:"${serviceKey}" "aws4_request")
+  signature=$(printf "${stringToSign}" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"${signingKey}" | awk '{print $2}')
+  echo "${signature}"
+}
+
+  SIGNATURE="$(create_signature)"
+  HTTP_REQUEST_AUTHORIZATION_HEADER="AWS4-HMAC-SHA256 Credential=${AWS_ACCESS_KEY_ID}/${CURRENT_DATE_DAY}/${AWS_REGION}/${AWS_SERVICE}/aws4_request, SignedHeaders=${HTTP_REQUEST_SIGNED_HEADERS};x-amz-date, Signature=${SIGNATURE}"
+
+  curl_options=()
+  if [ "$nossl" == "true" ]; then
+    curl_options+=("-k")
+  fi
+  
+  if [ "$verbose" == "true" ]; then
+    curl_options+=("-v")
+  fi
+
+  if [ "$HTTP_REQUEST_METHOD" = "GET" ]; then
+    if [[ -e "${LOCAL_DIR}/${S3_OBJECT}" && "$force" == "false" && "$object_delete" == "true" ]]; then
+      echo "Error: File ${LOCAL_DIR}${S3_OBJECT} already exists. Use --force to overwrite."
+      exit 1
+    fi
+      response=$(curl -s "${curl_options[@]}" -f -X "${HTTP_REQUEST_METHOD}" \
+      "https://${AWS_SERVICE_ENDPOINT_URL}${HTTP_CANONICAL_REQUEST_URI}" \
+      -H "Authorization: ${HTTP_REQUEST_AUTHORIZATION_HEADER}" \
+      -H "content-type: ${HTTP_REQUEST_CONTENT_TYPE}" \
+      -H "x-amz-content-sha256: ${HTTP_REQUEST_PAYLOAD_HASH}" \
+      -H "x-amz-date: ${CURRENT_DATE_ISO8601}" \
+      -o "${LOCAL_DIR}/${S3_OBJECT}" \
+      -w "%{http_code}")
+    elif [ "$HTTP_REQUEST_METHOD" = "PUT" ]; then
+      response=$(curl -s "${curl_options[@]}" -f -X "${HTTP_REQUEST_METHOD}" \
+      "https://${AWS_SERVICE_ENDPOINT_URL}${HTTP_CANONICAL_REQUEST_URI}" \
+      -H "Authorization: ${HTTP_REQUEST_AUTHORIZATION_HEADER}" \
+      -H "content-type: ${HTTP_REQUEST_CONTENT_TYPE}" \
+      -H "x-amz-content-sha256: ${HTTP_REQUEST_PAYLOAD_HASH}" \
+      -H "x-amz-date: ${CURRENT_DATE_ISO8601}" \
+      --upload-file "${LOCAL_FILE}" \
+      -w "%{http_code}")
+    elif [ "$HTTP_REQUEST_METHOD" = "DELETE" ]; then
+      object_delete="true"
+      response=$(curl -s "${curl_options[@]}" -f -X "${HTTP_REQUEST_METHOD}" \
+      "https://${AWS_SERVICE_ENDPOINT_URL}${HTTP_CANONICAL_REQUEST_URI}" \
+      -H "Authorization: ${HTTP_REQUEST_AUTHORIZATION_HEADER}" \
+      -H "content-type: ${HTTP_REQUEST_CONTENT_TYPE}" \
+      -H "x-amz-content-sha256: ${HTTP_REQUEST_PAYLOAD_HASH}" \
+      -H "x-amz-date: ${CURRENT_DATE_ISO8601}" \
+      -o - -w "%{http_code}")
+    elif [ "$head_flag" = "true" ]; then
+    response=$(curl -s -f -I "${curl_options[@]}" \
+      "https://${AWS_SERVICE_ENDPOINT_URL}${HTTP_CANONICAL_REQUEST_URI}" \
+      -H "Authorization: ${HTTP_REQUEST_AUTHORIZATION_HEADER}" \
+      -H "content-type: ${HTTP_REQUEST_CONTENT_TYPE}" \
+      -H "x-amz-content-sha256: ${HTTP_REQUEST_PAYLOAD_HASH}" \
+      -H "x-amz-date: ${CURRENT_DATE_ISO8601}"\
+      -o - -w "%{http_code}")
+    elif [ "$list_flag" = "true" ]; then
+      # THIS IS A V2 REQUEST
+      dateValue=$(date -R)
+      signature_string="GET\n\n\n${dateValue}\n/${BUCKET}/"
+    
+      # Prepare signature hash to be sent in Authorization header
+      signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+      response=$(curl -s "${curl_options[@]}" -o - -w "%{http_code}" -X GET \
+      -H "Host: ${BUCKET}"".""s3.""${ENDPOINT}" \
+      -H "Date: ${dateValue}" \
+      -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+      https://"${BUCKET}"".""s3.""${ENDPOINT}"/)
+  else
+    echo "Bad request type: '${HTTP_REQUEST_METHOD}'. Must be GET/PUT/DELETE/HEAD/LIST."
+    exit 1
+  fi
+  http_response_code=${response: -3}
+  #echo "$http_response_code"
+  #echo "HTTP Response Code: ${http_response_code}"
+}
+
+# Check the HTTP status code
+function check_status_code() {
+  # Mangled or not expected response code
+  if [ -z "$http_response_code" ] || ! [[ "$http_response_code" =~ ^[0-9]+$ ]]; then
+    echo -e "Critical error. Invalid or non-numeric Response Code: $http_response_code"
+    exit 1
+  elif [ "$http_response_code" -eq 200 ] && [ "$list_flag" == "true" ]; then
+    keys=$(echo -e "$response":3 | grep -oE "<Key>[^<]+</Key>" | sed -e 's/<Key>\(.*\)<\/Key>/\1/g')
+    echo -e "$keys"
+  elif [ "$http_response_code" -eq 200 ] && [ "$head_flag" == "true" ]; then
+    metadata=${response}
+    echo -e "$metadata"
+  elif [ "$http_response_code" -eq 200 ]; then
+    return
+  elif [ "$http_response_code" -eq 201 ]; then
+    return
+  elif [ "$http_response_code" -eq 204 ] || [ "$object_delete" == "true" ]; then
+    echo -e "No Content: $S3_OBJECT is deleted."
+    exit 0
+  elif [ "$http_response_code" -eq 400 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Bad Request: The server couldn't understand the request."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 401 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Unauthorized: Access credentials are missing or incorrect."
+    check_credentials
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 403 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Forbidden: The credentials provided do not grant access to the resource."
+    check_credentials
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 404 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Not Found: Bucket $AWS_BUCKET not found."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 429 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Too Many Requests: Please decrease the rate of your requests."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 500 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Internal Server Error: An unexpected server error occurred."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 501 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 502 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 503 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
+    echo -e "${response}"
+    exit 1
+  elif [ "$http_response_code" -eq 504 ]; then
+    echo -e "Response Code: $http_response_code"
+    echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
+    echo -e "${response}"
+    exit 1
+  else
+    echo -e "Unknown error. Response Code: $http_response_code"
+    echo -e "${response}"
+    exit 1
+  fi
+}
+
+user_config
+check_setup
+credentials_setup "$@"
+parse_arguments "$@"
+
+main() {
+  v4request
+  check_status_code "$http_response_code"
+}
+main
