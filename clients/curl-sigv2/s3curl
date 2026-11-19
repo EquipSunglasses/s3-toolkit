@@ -1,0 +1,782 @@
+#!/bin/bash
+
+VERSION="1.2"
+
+# This application is a stand-alone way of accessing an S3 environment with only the use of bash & curl using v2 signatures.
+# It is designed to interface with the highest level API calls for list/head/upload/download/delete.
+# Each function in this application is a single API call.
+
+# Endpoints can be changed to meet your needs
+# $profile must match the [profile] name in your ~/.aws/credentials file
+# If no profile is specified, [default] will be used
+# Set your profile to match your endpoints
+
+# Start customizing here
+user_config() {
+if [ "$profile" = "default" ] || [ "$profile" = "" ]; then
+    endpoint="s3.amazonaws.com"
+fi
+if [ "$profile" = "dev" ]; then
+    endpoint="s3.amazonaws.com"
+fi
+if [ "$profile" = "uat" ]; then
+    endpoint="s3.amazonaws.com"
+fi
+if [ "$profile" = "prod" ]; then
+    endpoint="s3.amazonaws.com"
+fi
+}
+
+# Function to display usage/help message
+function _usage() {
+
+cat << EOF
+
+S3Curl Version: $VERSION Summary:
+    Bash & Curl to interface with an S3 bucket.
+    Configure profiles and endpoints in the user_config section of $SCRIPTPATH
+
+Usage:
+    ${0##*/} command --bucket=myBucket
+    --help       Display this help message and exit.
+    --version    Display the Version message and exit.
+    --configure  Run the credentials configuration.
+    --list       List the objects in the bucket.
+    --bucket     The S3 Bucket we are acting on.
+    --upload     Upload a file to the bucket with a specified object name.
+    --download   Download an object from the bucket.
+    --force      If the file is found locally, this is required to force download and overwrite the existing file.
+    --object     This is the S3 path where the object exists in the Bucket. If none is supplied, the object name will assume the --file name.
+    --file       This is the local path where the object is being uploaded to or downloaded from. If none is supplied, the file name will assume the --object name.
+    --delete     Delete an object from the bucket, or a bucket.
+    --head       Display metadata and headers for the specified bucket or object.
+    --id         Profile from ~/.aws/credentials. If not set, default will be used.
+    --no-ssl     SSL is turned on by default but can be turned off with this argument.
+    --verbose    Enable enhanced output.
+
+Examples:
+    List bucket:      s3curl list --bucket=myBucket
+    Head object:      s3curl head --bucket=myBucket --object=myFile.zip
+    Upload object:    s3curl upload --file=myFile.zip --bucket=myBucket --object=myFile.zip
+    Download object:  s3curl download --bucket=myBucket --object=myFile.zip --file=myFile.zip
+    Delete object:    s3curl delete --bucket=myBucket --object=myFile.zip
+EOF
+}
+
+function check_setup() {
+  local credentials_directory="$HOME/.aws/"
+  local file_path="$HOME/.aws/credentials"
+  
+  if [ "$configure_flag" == "true" ]; then
+    return
+  fi
+
+  if [ ! -d "$credentials_directory" ]; then
+    echo -e "Configuration directory not found."
+    echo -e "run ${0##*/} --configure"
+    exit 1
+  elif [ ! -f "$file_path" ]; then
+    echo -e "Configuration file not found."
+    echo -e "run ${0##*/} --configure"
+    exit 1
+  else
+    return
+  fi
+}
+
+# Use ~/.aws/credentials to find the profile to use as the --id
+credentials_setup() {
+    # Enable case-insensitive matching
+    shopt -s nocasematch
+    
+    local profile="default"
+    local endpoint
+    local profile_found="false" # Flag to track if the requested profile was found
+
+    if [ "$configure_flag" == "true" ]; then
+        return
+    fi
+
+    # Iterate over command line arguments
+    for arg in "$@"; do
+        case "$arg" in
+            --id=*)
+                # Extract the value of --id
+                profile="${arg#--id=}"
+                ;;
+            --endpoint=*)
+                # Extract the value of --endpoint
+                endpoint="${arg#--endpoint=}"
+                ;;
+        esac
+    done
+    local filepath="$HOME/.aws/credentials" # Default aws cli credentials file location
+
+    while IFS= read -r line
+    do
+        if [[ $line == \[*\] ]]; then
+            # Extract profile name, remove brackets
+            local current_profile="${line//[[:space:]]/}"
+            local current_profile="${current_profile#[}"
+            local current_profile="${current_profile%]}"
+            
+            # Check if the current profile matches the requested profile
+            if [[ "$current_profile" == "$profile" ]]; then
+                profile_found="true"
+                # Read next line for aws_access_key_id
+                IFS= read -r line
+                export AWS_ACCESS_KEY_ID
+                AWS_ACCESS_KEY_ID=$(echo -e "$line" | grep -oP "(?<=aws_access_key_id = ).*") # Extract the secret key from the associated profile
+
+                # Read another line for aws_secret_access_key
+                IFS= read -r line
+                export AWS_SECRET_ACCESS_KEY
+                AWS_SECRET_ACCESS_KEY=$(echo -e "$line" | grep -oP "(?<=aws_secret_access_key = ).*") # Extract the secret key from the associated profile
+            fi
+        fi
+    done < "$filepath"
+
+    # Disable case-insensitive matching
+    shopt -u nocasematch
+
+    # Check if the requested profile was found
+    if [ "$profile_found" == "false" ]; then
+        echo "Error: The profile [$profile] was not found in ~/.aws/credentials."
+        echo "Please use '${0##*/} --configure' to set up the credentials."
+        exit 1
+    fi
+}
+
+function configure() {
+    local file_path="$HOME/.aws/credentials"
+
+    # Define error handler
+    function reset_credentials() {
+        echo -e "An error occurred while reading the credentials file."
+        echo -e "Would you like to reset the file? (y/n): "
+        read -r reset_choice
+        if [[ $reset_choice =~ ^[Yy]$|^$ ]]; then
+            echo -e > "$file_path"
+            echo -e "The credentials file has been reset."
+        else
+            echo -e "The file was not reset."
+            exit 1
+        fi
+    }
+
+    # Set the error handler
+    trap reset_credentials ERR
+  
+    mkdir -p "$HOME/.aws/"
+
+    local profiles
+    if [ -f "$file_path" ]; then
+      profiles=$(grep -o '\[.*\]' "$file_path" | tr -d '[]') >/dev/null
+    fi
+
+    if [ -z "$profiles" ]; then
+        echo -e "No profiles found."
+        reset_credentials
+        echo -e "Enter a name for a new profile: "
+        read -r profile
+        {  
+           echo -e "[$profile]"
+           echo -e "aws_access_key_id = "
+           echo -e "aws_secret_access_key = "
+        } >> "$file_path"
+        echo -e "Created new profile: $profile"
+    else
+        echo -e "Available profiles:"
+        echo -e "$profiles"
+    
+        echo -e "Enter the profile you wish to modify: "
+        read -r profile
+        profile=${profile:-default}
+    fi
+  
+    if grep -q "\[$profile\]" "$file_path"; then
+        local current_aws_access_key_id
+        current_aws_access_key_id=$(grep -A2 "\[$profile\]" "$file_path" | grep 'aws_access_key_id' | cut -d'=' -f2 | xargs)
+        local current_aws_secret_access_key
+        current_aws_secret_access_key=$(grep -A2 "\[$profile\]" "$file_path" | grep 'aws_secret_access_key' | cut -d'=' -f2 | xargs)
+
+        echo -e "Enter the new access key ID (leave blank to keep $current_aws_access_key_id): "
+        read -r aws_access_key_id
+        # If no input is given, use the current value
+        aws_access_key_id=${aws_access_key_id:-$current_aws_access_key_id}
+
+        echo -e "Enter the new secret access key (leave blank to keep $current_aws_secret_access_key): "
+        read -r aws_secret_access_key
+        # If no input is given, use the current value
+        aws_secret_access_key=${aws_secret_access_key:-$current_aws_secret_access_key}
+
+        read -p "Are you sure you want to overwrite these values? (y/n) " -n 1 -r
+        echo -e
+        if [[ $REPLY =~ ^[Yy]$|^$ ]]
+        then
+          sed -i "/\[$profile\]/,/^\[.*\]$/ {s/^aws_access_key_id = .*$/aws_access_key_id = $aws_access_key_id/; s/^aws_secret_access_key = .*$/aws_secret_access_key = $aws_secret_access_key/}" "$file_path"
+          echo -e "Credentials updated."
+        else
+          echo -e "Aborted."
+        fi
+    else
+        echo -e "Profile [$profile] not found."
+    fi
+}
+
+# If a 403 is returned, print a special message because it could be multiple items
+function check_credentials() {
+    echo -e "Please check your access key, secret key, or certificate."
+    echo -e "run: export CURL_CA_BUNDLE=your-ca-certificates.crt"
+    #echo -e "export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt" # Default certificate chain
+}
+
+# Function to check the Response Code is not null or malformed and handle critical error
+function check_status_code() {
+    local status_code="$1"
+    # Mangled or not expected response code
+    if [ -z "$status_code" ] || ! [[ "$status_code" =~ ^[0-9]+$ ]]; then
+        echo -e "Critical error. Invalid or non-numeric Response Code: $status_code"
+        exit 1
+    elif [ "$status_code" -eq 200 ]; then
+        return
+    elif [ "$status_code" -eq 201 ]; then
+        return
+    elif [ "$status_code" -eq 204 ] || [ "$object_delete" == "true" ]; then
+        echo -e "No Content: $object_name is deleted."
+        exit 0
+    elif [ "$status_code" -eq 204 ] || [ "$bucket_delete" == "true" ]; then
+        echo -e "No Content: ${bucket} is deleted"
+        exit 0
+    elif [ "$status_code" -eq 204 ] || ! [ "$bucket_delete" == "true" ] && ! [ "$object_delete" == "true" ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "No Content"
+        exit 0
+    elif [ "$status_code" -eq 400 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Bad Request: The server couldn't understand the request."
+        exit 1
+    elif [ "$status_code" -eq 401 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Unauthorized: Access credentials are missing or incorrect."
+        check_credentials
+        exit 1
+    elif [ "$status_code" -eq 403 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Forbidden: The credentials provided do not grant access to the resource."
+        check_credentials
+        exit 1
+    elif [ "$status_code" -eq 404 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Not Found: Bucket $bucket not found."
+        exit 1
+    elif [ "$status_code" -eq 429 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Too Many Requests: Please decrease the rate of your requests."
+        exit 1
+    elif [ "$status_code" -eq 500 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Internal Server Error: An unexpected server error occurred."
+        exit 1
+    elif [ "$status_code" -eq 501 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Not Implemented: The server does not support the functionality required to fulfill the request."
+        exit 1
+    elif [ "$status_code" -eq 502 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Bad Gateway: The server was acting as a gateway or proxy and received an invalid response."
+        exit 1
+    elif [ "$status_code" -eq 503 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Service Unavailable: The server cannot handle the request due to being overloaded or under maintenance."
+        exit 1
+    elif [ "$status_code" -eq 504 ]; then
+        echo -e "Response Code: $status_code"
+        echo -e "Gateway Timeout: The server was acting as a gateway or proxy and did not receive a timely response."
+        exit 1
+    else
+        echo -e "Unknown error. Response Code: $status_code"
+        exit 1
+    fi
+}
+
+# Function to list objects in the specified bucket
+function list_objects() {
+    local bucket="$1"
+    local dateValue
+    dateValue=$(date -R)
+    local signature_string="GET\n\n\n${dateValue}\n/${bucket}/"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    response=$(curl -s "${curl_options[@]}" -o - -w "%{http_code}" -X GET \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    https://"${bucket}"."${endpoint}"/)
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+
+    if [ "$verbose" == "true" ]; then
+        # Print it all but ignore the HTTP Response Code that came with curl
+        echo -e "${response:3}" | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
+    else
+        local keys
+        keys=$(echo -e "$response":3 | grep -oE "<Key>[^<]+</Key>" | sed -e 's/<Key>\(.*\)<\/Key>/\1/g')
+        echo -e "$keys"
+    fi
+}
+
+# Function to display metadata and headers for the specified bucket
+function head_bucket() {
+    local bucket="$1"
+    local dateValue
+    dateValue=$(date -R)
+    local signature_string="GET\n\n\n${dateValue}\n/${bucket}/"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do GET operation on s3 and list objects
+    local response
+    response=$(curl -s "${curl_options[@]}" -o - -w "%{http_code}" -X GET \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    https://"${bucket}"."${endpoint}"/)
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+    
+    # This has two inputs to check if we are heading a bucket or an object
+    if [ "$verbose" == "true" ]; then
+        echo -e "${response:3}" | sed '$s/HTTP Response Code:.*//' | sed -e 's/<\/*[^>]*>/\n/g' | sed '/^$/d'
+    else
+        # Print it all but ignore the HTTP Response Code that came with curl
+        echo -e "Bucket Exists: $bucket"
+        echo -e "Response Code: $status_code"
+    fi
+}
+
+# Function to display metadata and headers for the specified object
+function head_object() {
+    local bucket="$1"
+    local object="$2"
+    local dateValue
+    dateValue=$(date -R)
+    local signature_string="HEAD\n\n\n${dateValue}\n/${bucket}/${object}"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to perform HEAD operation on s3 and get object metadata
+    local response
+    response=$(curl -sI "${curl_options[@]}" -X HEAD \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    -w 'HTTP Response Code: %{response_code}' \
+    "https://${bucket}.${endpoint}/${object}")
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code=${response: -3}
+    
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+
+    if [ "$verbose" == "true" ]; then
+        echo -e "$response"
+    else
+        echo -e "$response" | head -n -2 # Do not print the empty line + response code
+    fi
+}
+
+# Function to upload a file to the specified bucket with a specified object name
+function upload_file() {
+    local file_name="$1"
+    local bucket="$2"
+    local object_name="$3"
+
+    # Check if the file exists
+    if [ ! -f "$file_name" ]; then
+        echo -e "Error: File not found - $file_name"
+        exit 1
+    fi
+
+    # If the object name is not supplied, assume the name of the file to upload
+    if [ -z "$object_name" ]; then
+        object_name=$(basename "$file_name")
+    fi
+
+    local dateValue
+    dateValue=$(date -R)
+    local filepath="/${bucket}/${object_name}"  # Use the provided object name in the URL
+    local contentType="application/x-compressed-tar"
+    local signature_string="PUT\n\n${contentType}\n${dateValue}\n${filepath}"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do PUT operation on s3 and check Response Code
+    local response
+       response=$(curl "${curl_options[@]}" -s -o /dev/null -w "%{http_code}" -X PUT -T "${file_name}" \
+        -H "Host: ${bucket}.${endpoint}" \
+        -H "Date: ${dateValue}" \
+        -H "Content-Type: ${contentType}" \
+        -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+        -w 'HTTP Response Code: %{response_code}' \
+        "https://${bucket}.${endpoint}/${object_name}")
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+
+    # Check the Response Code and report the result
+        
+    if [ "$verbose" == "true" ]; then
+        echo -e "${file_name} uploaded successfully."
+        echo -e "Response Code: $status_code"
+    else
+        echo -e "${file_name} uploaded successfully."
+    fi
+}
+
+function download_object() {
+    local object_to_download="$1"
+    local file_to_download="$2"
+    local bucket="$3"
+    
+    # If the file_to_download name is not supplied, assume the name of the object_to_download
+    if [ -z "$file_to_download" ]; then
+        file_to_download=$(basename "$object_to_download")
+    fi
+
+    # Check if the file already exists, and require a -f or --force flag to force download
+    if [ -f "$file_to_download" ] && [ -z "$force_download" ]; then
+        echo -e "Error: File already exists - $file_to_download"
+        echo -e "Use --force flag to force download and overwrite the existing file."
+        exit 1
+    fi
+
+    local dateValue
+    dateValue=$(date -R)
+    local filepath="/${bucket}/${object_to_download}"
+    local signature_string="GET\n\n\n${dateValue}\n/${bucket}/${object_to_download}"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do GET operation on s3 and download object
+    local response
+    response=$(curl -s "${curl_options[@]}" -o "$file_to_download" -w "%{http_code}" -X GET \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    -w 'HTTP Response Code: %{response_code}' \
+    "https://${bucket}.${endpoint}/${object_to_download}")
+
+    # Check if the Response Code is critical
+    local status_code
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+    
+    # Check the Response Code and report the result
+    if [ "$verbose" == "true" ]; then
+        echo -e "${object_to_download} downloaded successfully."
+        echo -e "Response Code: $status_code"
+    else
+        echo -e "${object_to_download} downloaded successfully."
+    fi
+}
+
+# Function to delete an object from the specified bucket
+function delete_object() {
+
+    local object_to_delete="$1"
+    local bucket="$2"
+    object_delete=true
+    local dateValue
+    dateValue=$(date -R)
+    local filepath="/${bucket}/${object_to_delete}"
+    local signature_string="DELETE\n\n\n${dateValue}\n/${bucket}/${object_to_delete}"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -e -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+    
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do DELETE operation on s3 and delete object
+    local response
+    response=$(curl -s "${curl_options[@]}" -o /dev/null -w "%{http_code}" -X DELETE \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    -w 'HTTP Response Code: %{response_code}' \
+    "https://${bucket}.${endpoint}/${object_to_delete}")
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+
+    # Check the Response Code and report the result
+    if [ "$verbose" == "true" ]; then
+        echo -e "${object_to_delete} deleted successfully."
+        echo -e "Response Code: $status_code"
+    else
+        echo -e "${object_to_delete} deleted successfully."
+    fi
+}
+
+# Function to delete an S3 bucket
+function delete_bucket() {
+    local bucket="$1"
+    bucket_delete=true
+    local dateValue
+    dateValue=$(date -R)
+    local signature_string="DELETE\n\n\n${dateValue}\n/${bucket}/"
+
+    # Prepare signature hash to be sent in Authorization header
+    local signature_hash
+    signature_hash=$(echo -en "${signature_string}" | openssl sha1 -hmac "${AWS_SECRET_ACCESS_KEY}" -binary | base64)
+
+    # Prepare curl options based on the ssl value
+    local curl_options=()
+    if [ "$ssl" == "false" ]; then
+        curl_options+=("-k")
+    fi
+
+    if [ "$verbose" == "true" ]; then
+        curl_options+=("-v")
+    fi
+
+    # Actual curl command to do DELETE operation on s3 and delete bucket
+    local response
+    response=$(curl -s "${curl_options[@]}" -o /dev/null -w "%{http_code}" -X DELETE \
+    -H "Host: ${bucket}.${endpoint}" \
+    -H "Date: ${dateValue}" \
+    -H "Authorization: AWS ${AWS_ACCESS_KEY_ID}:${signature_hash}" \
+    -w 'HTTP Response Code: %{response_code}' \
+    "https://${bucket}.${endpoint}/")
+
+    # Extract the HTTP Response Code from the response (last 3 characters)
+    local status_code=${response: -3}
+
+    # Check if the Response Code is critical
+    check_status_code "$status_code"
+
+    # Check the Response Code and report the result
+    if [ "$verbose" == "true" ]; then
+        echo -e "The bucket ${bucket} was deleted successfully."
+        echo -e "Response Code: $status_code"
+    else
+        echo -e "The bucket ${bucket} was deleted successfully."
+    fi
+}
+
+# Function to parse command-line arguments
+parse_arguments() {
+verbose=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --list|-list|list|--ls|-ls|ls)
+                list_flag=true
+                shift ;;
+            --upload|-upload|upload|--put|-put|put)
+                upload_flag=true
+                shift ;;
+            --download|-download|download)
+                download_flag=true
+                shift ;;
+            --delete|-delete|delete)
+                delete_flag=true
+                shift ;;
+            --bucket=*|-bucket=*|bucket=*)
+                bucket="${1#*=}"
+                shift ;;
+            --object=*|-object=*|object=*)
+                object_name="${1#*=}"
+                shift ;;
+            --file=*|-file=*|file=*)
+                file_name="${1#*=}"
+                shift ;;
+            --force|-force|force)
+                force_download=true
+                shift ;;
+            --HEAD|-HEAD|HEAD|--head|-head|head)
+                head_flag=true
+                shift ;;
+            --id=*|-id=*|id=*)
+                profile="${1#*=}"
+                shift ;;
+            --endpoint=*|-endpoint=*|endpoint=*)
+                endpoint="${1#*=}"
+                shift ;;
+            --no-ssl|-no-ssl|no-ssl|--nossl|-nossl|nossl)
+                ssl=false
+                shift ;;
+            --verbose|-verbose|verbose|--v|-v|v|--debug|-debug|debug)
+                verbose=true
+                shift ;;
+            --configure|-configure|configure|--config|-config|config)
+                configure_flag=true
+                shift ;;
+            --version|-version|version)
+                version_flag=true
+                shift ;;
+            --help|-help|help)
+                _usage
+                exit 0 ;;
+            *)
+                echo -e "\033[0;31mUnknown option: $1\033[0m"
+                exit 1 ;;
+        esac
+    done
+}
+
+# Check which operation to perform
+s3curl_operation() {
+
+    # Ensure we can operate
+    check_setup
+
+    # Credentials validation
+    credentials_setup "$@"
+    user_config
+
+    # Operation decisioning
+    if [ -n "$head_flag" ]; then
+        if [ -z "$bucket" ]; then
+            echo -e "Error"
+            echo -e "Usage: $0 --head --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name or $0 --head --bucket=bucket_name --object=s3_object"
+            exit 1
+        elif [ -z "$object_name" ]; then
+            head_bucket "$bucket"
+        else
+            head_object "$bucket" "$object_name"
+        fi
+    elif [ -n "$configure_flag" ]; then
+        configure
+    elif [ -n "$version_flag" ]; then
+        echo -e -e "\033[1;32m${0##*/} Version: $VERSION\033[0m"
+    elif [ -n "$list_flag" ]; then
+        if [ -z "$bucket" ] || [ -n "$object_name" ] || [ -n "$file_name" ]; then
+            echo -e "Error"
+            echo -e "Usage: $0 --list --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name"
+            exit 1
+        fi
+        list_objects "$bucket"
+    elif [ -n "$upload_flag" ]; then
+        if [ -z "$file_name" ] || [ -z "$bucket" ]; then
+            echo -e "Error"
+            echo -e "Upload Usage: $0 --upload --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name --file=local_file --object=s3_object"
+            exit 1
+        fi
+        upload_file "$file_name" "$bucket" "$object_name"
+    elif [ -n "$download_flag" ]; then
+        if [ -z "$object_name" ] || [ -z "$bucket" ]; then
+            echo -e "Error"
+            echo -e "Download Usage: $0 --download --id=prod --endpoint=s3.amazonaws.com --bucket=bucket_name --object=s3_object --file=local_file"
+            exit 1
+        fi
+        download_object "$object_name" "$file_to_download" "$bucket"
+    elif [ -n "$delete_flag" ] || [ -n "$file_name" ]; then
+        if [ -n "$bucket" ] && [ -n "$object_name" ]; then
+            delete_object "$object_name" "$bucket"
+        elif [ -n "$bucket" ] && [ -z "$object_name" ]; then
+            delete_bucket "$bucket"
+        else
+            echo -e "Error: Insufficient arguments for delete operation."
+            _usage
+            exit 1
+        fi
+    else
+        _usage
+        exit 1
+    fi
+}
+
+# Parse command-line arguments
+parse_arguments "$@"
+
+# Main Operation
+s3curl_operation "$@"
