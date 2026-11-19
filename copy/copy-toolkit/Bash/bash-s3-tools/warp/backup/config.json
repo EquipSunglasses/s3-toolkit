@@ -1,7 +1,0 @@
-{
-    "bucket": "s3-bucket",
-    "object": "s3-object",
-    "threads": 10,
-    "iterations": 100
-  }
-  
