@@ -1,0 +1,30 @@
+lsof -i:18088
+sudo kill 8290
+
+ps -ef | grep cos
+
+yum install nmap-ncat java curl java-1.8.0-openjdk-devel -y
+
+
+cd /usr/share
+sudo chown -R root:root eclipse
+sudo chmod -R g-w eclipse
+
+sudo chmod -R 755 $INFA_HOME
+
+https://github.com/intel-cloud/cosbench/releases
+
+https://intl.cloud.tencent.com/document/product/436/38298
+
+https://githubmemory.com/repo/intel-cloud/cosbench/issues/371
+
+https://blog.katastros.com/a?ID=01200-0b50b946-9fae-4b66-98b4-7c03abdd641f
+
+
+sudo yum install java-1.8.0-openjdk-headless java-1.8.0-openjdk-devel java-11-openjdk-headless -y
+
+start-driver.sh
+OSGI_CONSOLE_PORT=8080
+
+edit cosbench-start.sh
+replace echo "ss -s ACTIVE cosbench" by echo -e "ss -s ACTIVE cosbench\ndisconnect\n".

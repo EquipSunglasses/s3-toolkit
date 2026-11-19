@@ -1,0 +1,17 @@
+aws s3api put-object-retention \
+  --bucket justin-retention-transfer-1 \
+  --key testlist.txt \
+  --retention-period-in-minutes 10
+
+aws s3api put-object-retention --bucket justin-retention-transfer-1 --key "testlist.txt" --retention-period-in-years 1 --metadata "{"key1":"value1","key2":"value2"}"
+
+aws s3api put-object-retention --bucket justin-retention-transfer-1 --key "testlist.txt"
+
+aws s3api head-object --bucket justin-retention-transfer-1 --key testlist.txt
+
+sudo apt update -y && sudo apt upgrade -y
+sudo apt install glibc-source groff less unzip -y
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+export PATH=/usr/local/bin/:$PATH
