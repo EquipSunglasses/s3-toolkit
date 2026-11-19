@@ -1,8 +1,8 @@
 # s3-toolkit
 
-Small command-line tools for S3-compatible object storage: clients, copy and
-migration scripts, benchmarks and maintenance utilities. Most need only Bash and
-curl, s3cmd or the AWS CLI. Each folder is self-contained and has its own README.
+Small command-line tools for S3-compatible object storage: clients, copy scripts,
+benchmarks and maintenance utilities. Most need only Bash and curl, s3cmd or the
+AWS CLI. Each folder is self-contained and has its own README.
 
 ## Clients
 
@@ -12,13 +12,12 @@ curl, s3cmd or the AWS CLI. Each folder is self-contained and has its own README
 | [`clients/curl-sigv2-single-file/`](clients/curl-sigv2-single-file) | The earlier single-file version of that client; only curl is needed. Its `macos` branch is kept as `archive/s3curl.sh/macos`. | `s3curl.sh` |
 | [`clients/curl-sigv4/`](clients/curl-sigv4) | Bash and curl client for GET, PUT, DELETE and LIST with V4 signatures. | `s4curl` |
 
-## Copy and migration
+## Copy
 
 | Folder | What it does | Was |
 | --- | --- | --- |
 | [`copy/s3cmd-bucket-copy/`](copy/s3cmd-bucket-copy) | Copies objects between buckets with s3cmd. | `s3copy` |
 | [`copy/copy-toolkit/`](copy/copy-toolkit) | Copy tools in Bash, Java and Python, plus COSBench, s5cmd copies, a retention strategy and s3-drive. | `s3-copy-tools` |
-| [`migration/awscli-bucket-migration/`](migration/awscli-bucket-migration) | Bucket-to-bucket migration with the AWS CLI: existence checks, metadata copy and MD5 comparison. | `s3migrationtool` |
 
 ## Benchmarks
 
@@ -37,6 +36,8 @@ curl, s3cmd or the AWS CLI. Each folder is self-contained and has its own README
 
 This repository was `s3-tools`. The other repositories listed above were merged
 in with their full commit history. Each one's commits sit behind its
-"Merge <repo> into <folder>/" commit; view them with `git log <that merge commit>^2`.
-Related projects kept separate: `s3retention` (bucket migration that preserves
-retention metadata) and `s3tests` (conformance test suite).
+"Merge … into …" commit; view them with `git log <that merge commit>^2`.
+
+Migration tools live in [s3-migration-tools](https://github.com/EquipSunglasses/s3-migration-tools)
+(the AWS CLI bucket migration that was here moved there), and the conformance
+test suite is [s3tests](https://github.com/EquipSunglasses/s3tests).
