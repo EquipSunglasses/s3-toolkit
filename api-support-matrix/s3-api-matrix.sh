@@ -99,6 +99,11 @@ for tool in aws python3 curl openssl; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
 [ -n "$CA_BUNDLE" ] && [ ! -r "$CA_BUNDLE" ] && { echo "CA_BUNDLE not readable: $CA_BUNDLE" >&2; exit 2; }
+if [ -n "$PROFILE" ] && ! aws configure list --profile "$PROFILE" >/dev/null 2>&1; then
+  echo "profile '$PROFILE' not found in ~/.aws/credentials or ~/.aws/config" >&2
+  echo "profiles: $(aws configure list-profiles 2>/dev/null | tr '\n' ' ')" >&2
+  exit 2
+fi
 
 # ---------------------------------------------------------------- helpers
 
