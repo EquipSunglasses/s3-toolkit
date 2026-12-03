@@ -31,8 +31,22 @@
 # curl (presigned URL test), openssl.
 
 ########################## settings ##########################
-# Edit these, or override any of them for one run:
-#   BUCKET=other-bucket LABEL="IBM COS vault mode" ./s3-api-matrix.sh
+# Edit these, or override any of them for one run, before or after the command:
+#   ./s3-api-matrix.sh BUCKET=other-bucket LABEL="vault mode"
+#   BUCKET=other-bucket LABEL="vault mode" ./s3-api-matrix.sh
+
+SETTINGS="ENDPOINT CA_BUNDLE PROFILE REGION LABEL BUCKET LOCK_BUCKET CREATE_SCRATCH_BUCKETS MUTATE_EXISTING_BUCKET TEST_IBM_PROTECTION PREFIX CHECKSUM_MODE OUT_DIR"
+for arg in "$@"; do
+  name=${arg%%=*}
+  case "$arg" in
+    -h|--help) sed -n '2,/^#####/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *=*) case " $SETTINGS " in
+           *" $name "*) printf -v "$name" '%s' "${arg#*=}"; export "${name?}" ;;
+           *) echo "unknown setting: $name (settings: $SETTINGS)" >&2; exit 2 ;;
+         esac ;;
+    *) echo "unexpected argument: $arg (use NAME=value; settings: $SETTINGS)" >&2; exit 2 ;;
+  esac
+done
 
 ENDPOINT="${ENDPOINT-https://3site-obj-wip4.nam.nsroot.net}"
 CA_BUNDLE="${CA_BUNDLE-$HOME/CitiInternalCAChain_PROD.pem}"  # empty = system CA store
@@ -79,7 +93,7 @@ declare -A COUNT=()
 SB=""      # scratch bucket
 LB=""      # scratch Object Lock bucket
 OUT=""     # stdout of the last aws call
-RESULT=""; CODE=""; DETAIL=""
+RESULT=""; CODE=""; DETAIL=""; RB_FAILED=""
 
 for tool in aws python3 curl openssl; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
@@ -270,13 +284,31 @@ run() {
 # quiet aws call for setup, verification and cleanup (not recorded)
 q() { "${AWS[@]}" "$@" 2>>"$LOG"; }
 
+# readback ARGS...: print the result of a read-back check. It usually runs in a pipe
+# (a subshell), so a failed read is recorded in $TMP/rb.failed for verify_fail.
+readback() {
+  local code
+  : >"$TMP/rb.failed"
+  if ! "${AWS[@]}" "$@" >"$TMP/rb" 2>"$TMP/rb.err"; then
+    code=$(sed -nE 's/.*An error occurred \(([^)]+)\).*/\1/p' "$TMP/rb.err" | head -n1)
+    echo "${code:-error}" >"$TMP/rb.failed"
+  fi
+  cat "$TMP/rb"
+}
+
 # downgrade the last recorded test when a read-back check fails
 verify_fail() {
   local id=$1 scope=$2 op=$3 api=$4 bkt=$5 why=$6
   sed -i.bak '$d' "$CSV" && rm -f "$CSV.bak"
   COUNT[Supported]=$(( ${COUNT[Supported]:-1} - 1 ))
   PENDING=""
-  record "$id" "$scope" "$op" "$api" "$bkt" SUSPECT "" "call succeeded but $why"
+  RB_FAILED=$(cat "$TMP/rb.failed" 2>/dev/null)
+  if [ -n "$RB_FAILED" ]; then
+    record "$id" "$scope" "$op" "$api" "$bkt" SUPPORTED "" "call succeeded; not verified, the read-back returned $RB_FAILED"
+  else
+    record "$id" "$scope" "$op" "$api" "$bkt" SUSPECT "" "call succeeded but $why"
+  fi
+  RB_FAILED=""; : >"$TMP/rb.failed"
 }
 
 md5b64() { openssl md5 -binary "$1" | base64; }
@@ -424,19 +456,25 @@ empty_bucket_prefix() { # BUCKET PREFIX BYPASS(true/false)
     done
 }
 
-remaining() { # BUCKET PREFIX -> number of object versions left
-  q s3api list-object-versions --bucket "$1" ${2:+--prefix "$2"} \
-    --query 'length(Versions[] || `[]`)' --output text 2>/dev/null || echo "?"
+remaining() { # BUCKET PREFIX -> number of object versions left, or "?" if it can't list them
+  local n
+  n=$(q s3api list-object-versions --bucket "$1" ${2:+--prefix "$2"} \
+      --query 'length(Versions[] || `[]`)' --output text 2>/dev/null) || n="?"
+  echo "${n:-?}"
 }
 
 CLEANED=""
 cleanup() {
   [ -n "$CLEANED" ] && return; CLEANED=1
   flush; echo; echo "Cleaning up..."
-  if [ -n "$BUCKET" ]; then
+  if [ -n "$BUCKET" ] && [ -n "$WROTE_MAIN" ]; then
     empty_bucket_prefix "$BUCKET" "$KP/" false
     local n; n=$(remaining "$BUCKET" "$KP/")
-    [ "$n" != 0 ] && [ "$n" != None ] && LEFTOVER+=("$BUCKET/$KP/  ($n object versions still locked or not deletable)")
+    if [ "$n" = "?" ]; then
+      LEFTOVER+=("$BUCKET/$KP/  (could not list the bucket to check; look for test objects there)")
+    elif [ "$n" != 0 ] && [ "$n" != None ]; then
+      LEFTOVER+=("$BUCKET/$KP/  ($n object versions still locked or not deletable)")
+    fi
   fi
   if [ -n "$LOCK_BUCKET" ] && [ "$LT" = "$LOCK_BUCKET" ]; then
     empty_bucket_prefix "$LOCK_BUCKET" "$KP/" false
@@ -457,7 +495,7 @@ cleanup() {
   done
   rm -rf "$TMP"
 }
-LT=""
+LT=""; WROTE_MAIN=""
 trap 'cleanup; exit 130' INT TERM
 
 # ================================================================ start
@@ -546,12 +584,13 @@ else
   if run O01 Object "Add an object to a bucket" PutObject "$MAIN" "" "" -- \
        s3api put-object --bucket "$MAIN" --key "$OBJ" --body "$TMP/small" --content-md5 "$(md5b64 "$TMP/small")"; then
     VID=$(pyjson 'import json,sys;print(json.loads(sys.argv[1] or "{}").get("VersionId") or "")' "$OUT")
-    HAVE_OBJ=1
+    HAVE_OBJ=1; WROTE_MAIN=1
   else
     HAVE_OBJ=""
   fi
   run O17 Object "Add an object with a CRC32 checksum" "PutObject (x-amz-checksum-crc32)" "$MAIN" "" "" -- \
-    s3api put-object --bucket "$MAIN" --key "$KP/object-crc" --body "$TMP/small" --checksum-algorithm CRC32
+    s3api put-object --bucket "$MAIN" --key "$KP/object-crc" --body "$TMP/small" --checksum-algorithm CRC32 \
+    && WROTE_MAIN=1
 
   if [ -n "$HAVE_OBJ" ]; then
     run O02 Object "Retrieve object metadata without the content" HeadObject "$MAIN" "" "ContentLength" -- \
@@ -607,7 +646,7 @@ else
     fi
 
     raw I03 "IBM COS" "Extend retention on an object (IBM Protect)" "POST ?extendRetention" "$MAIN" \
-      "InvalidProtectionState" "" POST "$OBJ" "extendRetention" "" "Additional-Retention-Period: 86400"
+      "InvalidProtectionState,InvalidObjectState" "" POST "$OBJ" "extendRetention" "" "Additional-Retention-Period: 86400"
 
     # ----------------------------------------------------- multipart on MAIN
     head -c 6291456 /dev/urandom >"$TMP/part1"
@@ -670,7 +709,7 @@ else
   if [ "$WB_SCRATCH" = true ]; then
     run B09 Bucket "Set up a bucket for versioning" PutBucketVersioning "$WB" "" "" -- \
       s3api put-bucket-versioning --bucket "$WB" --versioning-configuration Status=Enabled \
-      && { [ "$(q s3api get-bucket-versioning --bucket "$WB" --query Status --output text)" = Enabled ] || \
+      && { [ "$(readback s3api get-bucket-versioning --bucket "$WB" --query Status --output text)" = Enabled ] || \
            verify_fail B09 Bucket "Set up a bucket for versioning" PutBucketVersioning "$WB" "versioning still reads as not Enabled"; }
   elif [ "$vstate" = Enabled ] || [ "$vstate" = Suspended ]; then
     run B09 Bucket "Set up a bucket for versioning" "PutBucketVersioning$note" "$WB" "" "" -- \
@@ -703,7 +742,7 @@ else
     echo '{"CORSRules":[{"AllowedMethods":["GET"],"AllowedOrigins":["https://s3matrix.invalid"],"MaxAgeSeconds":60}]}' >"$TMP/cors.json"
     if run B13 Bucket "Create a cross-origin resource sharing configuration for a bucket" "PutBucketCors$note" "$WB" "" "" -- \
          s3api put-bucket-cors --bucket "$WB" --cors-configuration "file://$TMP/cors.json"; then
-      q s3api get-bucket-cors --bucket "$WB" | grep -q s3matrix.invalid || \
+      readback s3api get-bucket-cors --bucket "$WB" | grep -q s3matrix.invalid || \
         verify_fail B13 Bucket "Create a cross-origin resource sharing configuration for a bucket" PutBucketCors "$WB" "GetBucketCors does not show the new rule"
     fi
     run B14 Bucket "Delete any cross-origin resource sharing configuration for a bucket" "DeleteBucketCors$note" "$WB" "" "" -- \
@@ -739,7 +778,7 @@ t=json.load(open(sys.argv[1])).get("TagSet",[]) if sys.argv[2]=="set" else []
 print(json.dumps({"TagSet":t+[{"Key":"s3matrix","Value":sys.argv[3]}]}))' "$TMP/tags0.json" "$st" "$STAMP" >"$TMP/tags.json"
     if run B19 Bucket "Add tags to a bucket" "PutBucketTagging$note" "$WB" "" "" -- \
          s3api put-bucket-tagging --bucket "$WB" --tagging "file://$TMP/tags.json"; then
-      q s3api get-bucket-tagging --bucket "$WB" | grep -q "$STAMP" || \
+      readback s3api get-bucket-tagging --bucket "$WB" | grep -q "$STAMP" || \
         verify_fail B19 Bucket "Add tags to a bucket" PutBucketTagging "$WB" "GetBucketTagging does not show the new tag"
     fi
     if [ "$st" = set ] && [ "$EX" = yes ]; then
@@ -756,11 +795,11 @@ print(json.dumps({"TagSet":t+[{"Key":"s3matrix","Value":sys.argv[3]}]}))' "$TMP/
     why="$WB has a lifecycle policy; never changed on a real bucket"; [ "$st" = unknown ] && why=$(unread "lifecycle policy")
     skip_ids "$why" "$WB" B22 B23
   else
-    printf '{"Rules":[{"ID":"s3matrix","Status":"Enabled","Filter":{"Prefix":"%s-nonexistent/"},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":30}}]}' \
+    printf '{"Rules":[{"ID":"s3matrix","Status":"Enabled","Filter":{"Prefix":"%s-nonexistent/"},"Expiration":{"Days":36500}}]}' \
       "$KP" >"$TMP/lc.json"
     if run B22 Bucket "Create a bucket lifecycle configuration" "PutBucketLifecycleConfiguration$note" "$WB" "" "" -- \
          s3api put-bucket-lifecycle-configuration --bucket "$WB" --lifecycle-configuration "file://$TMP/lc.json"; then
-      q s3api get-bucket-lifecycle-configuration --bucket "$WB" | grep -q '"s3matrix"' || \
+      readback s3api get-bucket-lifecycle-configuration --bucket "$WB" | grep -q '"s3matrix"' || \
         verify_fail B22 Bucket "Create a bucket lifecycle configuration" PutBucketLifecycleConfiguration "$WB" "GetBucketLifecycleConfiguration does not show the rule"
     fi
     run B23 Bucket "Delete a bucket lifecycle configuration" "DeleteBucketLifecycle$note" "$WB" "" "" -- \
@@ -852,7 +891,7 @@ else
     if run L02 "Object Lock" "Add Object Lock configuration on a bucket" PutObjectLockConfiguration "$LB" "" "" -- \
          s3api put-object-lock-configuration --bucket "$LB" --object-lock-configuration \
          '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"GOVERNANCE","Days":1}}}'; then
-      q s3api get-object-lock-configuration --bucket "$LB" | grep -q '"Days": *1' || \
+      readback s3api get-object-lock-configuration --bucket "$LB" | grep -q '"Days": *1' || \
         verify_fail L02 "Object Lock" "Add Object Lock configuration on a bucket" PutObjectLockConfiguration "$LB" "GetObjectLockConfiguration does not show the 1-day default"
       q s3api put-object-lock-configuration --bucket "$LB" --object-lock-configuration '{"ObjectLockEnabled":"Enabled"}' >/dev/null
     fi
@@ -876,7 +915,7 @@ else
   if q s3api put-object --bucket "$LT" --key "$H2" --body "$TMP/small" --content-md5 "$(md5b64 "$TMP/small")" >/dev/null; then
     if run L04 "Object Lock" "Add legal hold on existing object" PutObjectLegalHold "$LT" "" "" -- \
          s3api put-object-legal-hold --bucket "$LT" --key "$H2" --legal-hold Status=ON; then
-      q s3api get-object-legal-hold --bucket "$LT" --key "$H2" | grep -q '"ON"' || \
+      readback s3api get-object-legal-hold --bucket "$LT" --key "$H2" | grep -q '"ON"' || \
         verify_fail L04 "Object Lock" "Add legal hold on existing object" PutObjectLegalHold "$LT" "GetObjectLegalHold does not show ON"
       run L10 "Object Lock" "Remove legal hold" "PutObjectLegalHold (OFF)" "$LT" "" "" -- \
         s3api put-object-legal-hold --bucket "$LT" --key "$H2" --legal-hold Status=OFF
@@ -945,6 +984,16 @@ for k in Supported Blocked "Not supported" Suspect Error Unverified; do
 done
 if [ "${#LEFTOVER[@]}" -gt 0 ]; then
   echo; echo "Left behind:"; printf '  %s\n' "${LEFTOVER[@]}"
+fi
+if [ "$WB_SCRATCH" = true ]; then
+  echo
+  echo "Note: these credentials created a bucket (B02), so the bucket-level write tests (B09-B37) ran on a"
+  echo "bucket they own. To see what they can do on a provisioned bucket, run again with"
+  echo "CREATE_SCRATCH_BUCKETS=false MUTATE_EXISTING_BUCKET=true."
+fi
+if [ -z "$LT" ]; then
+  echo
+  echo "Note: the Object Lock tests (L02-L10) did not run. Set LOCK_BUCKET to an existing Object Lock bucket."
 fi
 echo
 echo "Results: $CSV"

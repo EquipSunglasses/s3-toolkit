@@ -15,12 +15,13 @@ missing from it.
 
 ## Running it
 
-Edit the settings at the top of the script, or override them for one run:
+Edit the settings at the top of the script, or set them for one run as
+`NAME=value`, before or after the command:
 
 ```bash
 ./s3-api-matrix.sh
-LABEL="IBM COS vault mode" BUCKET=my-vault-bucket ./s3-api-matrix.sh
-PROFILE=owner LABEL="container mode, owner key" ./s3-api-matrix.sh
+./s3-api-matrix.sh LABEL="rw key" BUCKET=my-bucket LOCK_BUCKET=my-lock-bucket
+./s3-api-matrix.sh --help
 ```
 
 | Setting | Default | Meaning |
@@ -29,7 +30,7 @@ PROFILE=owner LABEL="container mode, owner key" ./s3-api-matrix.sh
 | `CA_BUNDLE` | `$HOME/CitiInternalCAChain_PROD.pem` | CA file; empty uses the system store |
 | `PROFILE` | `default` | `~/.aws` profile; empty uses environment variables |
 | `REGION` | `us-east-1` | Signing region |
-| `LABEL` | `IBM COS container mode` | Matrix column this run fills; used in the file names |
+| `LABEL` | `IBM COS container mode` | A name for the run, used in the file names and the summary; it changes nothing that is tested |
 | `BUCKET` | `justin-retention-testing` | Existing bucket for object, multipart and read tests |
 | `LOCK_BUCKET` | empty | Existing Object Lock bucket, used only when a scratch one can't be created |
 | `CREATE_SCRATCH_BUCKETS` | `true` | Create temporary buckets for the bucket-level write tests |
@@ -40,6 +41,17 @@ PROFILE=owner LABEL="container mode, owner key" ./s3-api-matrix.sh
 
 Results depend on the credentials. Run once with an application (READ/WRITE)
 key and once with an owner or admin key, with a different `LABEL` each time.
+
+Two things to check in every run:
+
+- **Whose bucket the write tests ran on.** If the credentials can create a
+  bucket (B02), the bucket-level write tests (B09 to B37) run on that scratch
+  bucket, which the credentials own. That shows what an owner can do. To see
+  what they can do on a provisioned bucket, run with
+  `CREATE_SCRATCH_BUCKETS=false MUTATE_EXISTING_BUCKET=true`.
+- **Whether the Object Lock tests ran.** Where COS won't create an Object Lock
+  bucket through the API (L00 "not supported", as in container mode), set
+  `LOCK_BUCKET` to an existing Object Lock bucket, or L02 to L10 are skipped.
 
 ## Output
 
@@ -56,7 +68,7 @@ Each test prints one line, and the run writes two files to `OUT_DIR`:
 | Supported | The call worked, or answered "nothing configured" (for example `NoSuchCORSConfiguration`) |
 | Blocked | 403 AccessDenied for these credentials |
 | Not supported | 501 NotImplemented, 405, or an error saying the feature isn't supported |
-| Suspect | The call returned 2xx, but the response wasn't what that API returns, or a read-back didn't show the change. The server probably ignored the subresource and did something else. |
+| Suspect | The call returned 2xx, but the response wasn't what that API returns, or a read-back didn't show the change. The server probably ignored the subresource and did something else. A write whose read-back is itself denied stays Supported, marked "not verified". |
 | Error | Any other failure; see `detail` and the log |
 | Unverified | Skipped; `detail` says why |
 
