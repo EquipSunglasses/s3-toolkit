@@ -12,6 +12,12 @@ self-contained and has its own README.
 | [`clients/curl-sigv2-single-file/`](clients/curl-sigv2-single-file) | The earlier single-file version of that client; only curl is needed. Its `macos` branch is kept as `archive/s3curl.sh/macos`. | `s3curl.sh` |
 | [`clients/curl-sigv4/`](clients/curl-sigv4) | Bash and curl client for GET, PUT, DELETE and LIST with V4 signatures. | `s4curl` |
 
+## Compatibility
+
+| Folder | What it does | Was |
+| --- | --- | --- |
+| [`api-support-matrix/`](api-support-matrix) | Bash script that runs each S3 API in the support matrix against an endpoint and records Supported, Blocked or Not supported for each, as a CSV. | new |
+
 ## Benchmarks
 
 | Folder | What it does | Was |
