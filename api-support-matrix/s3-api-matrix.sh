@@ -481,7 +481,7 @@ cleanup() {
       LEFTOVER+=("$BUCKET/$KP/  ($n object versions still locked or not deletable)")
     fi
   fi
-  if [ -n "$LOCK_BUCKET" ] && [ "$LT" = "$LOCK_BUCKET" ]; then
+  if [ -n "$LOCK_BUCKET" ] && [ "$LT" = "$LOCK_BUCKET" ] && [ "$LOCK_BUCKET" != "$BUCKET" ]; then
     empty_bucket_prefix "$LOCK_BUCKET" "$KP/" false
     local m; m=$(remaining "$LOCK_BUCKET" "$KP/")
     [ "$m" != 0 ] && [ "$m" != None ] && LEFTOVER+=("$LOCK_BUCKET/$KP/  ($m locked object versions; they expire with their retention)")
